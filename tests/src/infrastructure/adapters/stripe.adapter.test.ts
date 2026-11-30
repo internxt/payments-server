@@ -703,4 +703,125 @@ describe('Stripe Adapter', () => {
       await expect(stripeAdapter.shouldCalculateTaxForCustomer('cus_test')).resolves.toBe(false);
     });
   });
+
+  describe('Getting the customers with an email', () => {
+    test('When several customers share the email, then all of them are returned', async () => {
+      const customers = [getCustomer({ id: 'cus_first' }), getCustomer({ id: 'cus_second' })];
+      jest
+        .spyOn(stripe.customers, 'list')
+        .mockReturnValue(
+          Object.assign(Promise.resolve({ data: customers }), { autoPagingToArray: async () => customers }) as any,
+        );
+
+      const customerIds = await stripeAdapter.getCustomerIdsByEmail('shared@internxt.com');
+
+      expect(customerIds).toStrictEqual(['cus_first', 'cus_second']);
+    });
+  });
+
+  describe('Getting the paid invoices of a customer', () => {
+    const lifetimePrice = getPrice({
+      id: 'price_lifetime',
+      product: 'prod_lifetime',
+      metadata: { planType: ' one_time', maxSpaceBytes: '1000' },
+    });
+    const lifetimeInvoice = (params: Parameters<typeof getInvoice>[0]) =>
+      getInvoice({
+        id: 'in_lifetime',
+        status: 'paid',
+        lines: { data: [{ pricing: { price_details: { price: 'price_lifetime', product: 'prod_lifetime' } } }] },
+        ...params,
+      });
+    const mockInvoices = (invoices: Stripe.Invoice[]) => {
+      jest
+        .spyOn(stripe.invoices, 'list')
+        .mockReturnValue(
+          Object.assign(Promise.resolve({ data: invoices }), { autoPagingToArray: async () => invoices }) as any,
+        );
+      jest.spyOn(stripe.prices, 'retrieve').mockResolvedValue(lifetimePrice as any);
+    };
+
+    test('When the charge of a paid invoice is recorded in its metadata, then that charge identifies its payment', async () => {
+      mockInvoices([
+        lifetimeInvoice({
+          metadata: { chargeId: 'ch_from_metadata' },
+          payments: { data: [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_card' } }] },
+        }),
+      ]);
+
+      const invoices = await stripeAdapter.getPaidInvoices('cus_lifetime');
+
+      expect(invoices).toStrictEqual([
+        {
+          id: 'in_lifetime',
+          productId: 'prod_lifetime',
+          planType: 'one_time',
+          maxSpaceBytes: 1000,
+          chargeId: 'ch_from_metadata',
+          paymentIntentId: 'pi_card',
+        },
+      ]);
+    });
+
+    test('When an invoice was marked as paid outside Stripe, then it has no charge even if its metadata names one', async () => {
+      mockInvoices([
+        lifetimeInvoice({
+          metadata: { chargeId: 'ch_from_metadata' },
+          payments: { data: [{ status: 'paid', payment: { type: 'payment_record', payment_record: 'pr_license' } }] },
+        }),
+      ]);
+
+      const [invoice] = await stripeAdapter.getPaidInvoices('cus_lifetime');
+
+      expect(invoice.chargeId).toBeUndefined();
+    });
+
+    test('When a paid invoice was paid with a direct charge, then that charge identifies its payment', async () => {
+      mockInvoices([
+        lifetimeInvoice({ payments: { data: [{ status: 'paid', payment: { type: 'charge', charge: 'ch_direct' } }] } }),
+      ]);
+
+      const [invoice] = await stripeAdapter.getPaidInvoices('cus_lifetime');
+
+      expect(invoice.chargeId).toBe('ch_direct');
+    });
+  });
+
+  describe('Getting the storage of a price', () => {
+    test('When the price sets its storage, then the storage and the product of the price are returned', async () => {
+      jest
+        .spyOn(stripe.prices, 'retrieve')
+        .mockResolvedValue(getPrice({ product: 'prod_storage', metadata: { maxSpaceBytes: '2000' } }) as any);
+
+      const priceStorage = await stripeAdapter.getPriceStorage('price_storage');
+
+      expect(priceStorage).toStrictEqual({ productId: 'prod_storage', maxSpaceBytes: 2000 });
+    });
+
+    test('When the price does not set its storage, then no valid storage is returned', async () => {
+      jest
+        .spyOn(stripe.prices, 'retrieve')
+        .mockResolvedValue(getPrice({ product: 'prod_without_storage', metadata: {} }) as any);
+
+      const { maxSpaceBytes } = await stripeAdapter.getPriceStorage('price_without_storage');
+
+      expect(maxSpaceBytes).toBeNaN();
+    });
+  });
+
+  describe('Checking the status of a charge', () => {
+    test('When the payment was made outside Stripe, then there is no charge to check', async () => {
+      const status = await stripeAdapter.getChargeStatus({ chargeId: undefined, paymentIntentId: undefined });
+
+      expect(status).toBeNull();
+    });
+
+    test('When the charge of a payment was refunded, then its status says so', async () => {
+      jest.spyOn(stripe.charges, 'retrieve').mockResolvedValue({ refunded: true, disputed: false } as any);
+
+      const status = await stripeAdapter.getChargeStatus({ chargeId: 'ch_refunded' });
+
+      expect(status).toStrictEqual({ refunded: true, disputed: false });
+    });
+  });
 });

@@ -11,6 +11,11 @@ import { Invoice, InvoiceStatus } from '../domain/entities/invoice';
 import { InvoiceItems } from '../domain/entities/invoiceItems';
 import { EU_COUNTRIES } from '../../constants';
 import { ConfirmationToken } from '../domain/entities/confirmationToken';
+import { ChargeStatus, PaidInvoice, PriceStorage } from '../domain/types';
+import { getInvoicePriceId, getInvoiceProductId } from '../../utils/invoice';
+
+const STRIPE_PAGE_SIZE = 100;
+const MAX_AUTO_PAGED_ITEMS = 10_000;
 
 export class StripeAdapter {
   public taxRegistrations = new Set<string>();
@@ -84,6 +89,71 @@ export class StripeAdapter {
     }
 
     return customers.data.map((customer) => Customer.toDomain(customer));
+  }
+
+  async getCustomerIdsByEmail(email: Customer['email']): Promise<Customer['id'][]> {
+    const customers = await this.provider.customers
+      .list({ email, limit: STRIPE_PAGE_SIZE })
+      .autoPagingToArray({ limit: MAX_AUTO_PAGED_ITEMS });
+
+    return customers.map(({ id }) => id);
+  }
+
+  async getPaidInvoices(customerId: Customer['id']): Promise<PaidInvoice[]> {
+    const invoices = await this.provider.invoices
+      .list({ customer: customerId, status: 'paid', limit: STRIPE_PAGE_SIZE, expand: ['data.payments'] })
+      .autoPagingToArray({ limit: MAX_AUTO_PAGED_ITEMS });
+    const priceIds = [...new Set(invoices.map(getInvoicePriceId).filter((priceId) => priceId !== undefined))];
+    const prices = await Promise.all(priceIds.map((priceId) => this.provider.prices.retrieve(priceId)));
+    const priceMetadataById = new Map(prices.map((price) => [price.id, price.metadata]));
+
+    return invoices.flatMap((invoice) => {
+      const priceId = getInvoicePriceId(invoice);
+      const productId = getInvoiceProductId(invoice);
+
+      if (!priceId || !productId) return [];
+
+      const metadata = priceMetadataById.get(priceId);
+      const payment = invoice.payments?.data.find((invoicePayment) => invoicePayment.status === 'paid')?.payment;
+      const paymentCharge = typeof payment?.charge === 'string' ? payment.charge : payment?.charge?.id;
+      const paymentIntentId =
+        typeof payment?.payment_intent === 'string' ? payment.payment_intent : payment?.payment_intent?.id;
+
+      const paidThroughStripe = !!paymentCharge || !!paymentIntentId;
+
+      return [
+        {
+          id: invoice.id,
+          productId,
+          planType: metadata?.planType?.trim(),
+          maxSpaceBytes: Number(metadata?.maxSpaceBytes),
+          chargeId: paidThroughStripe ? (invoice.metadata?.chargeId ?? paymentCharge) : undefined,
+          paymentIntentId,
+        },
+      ];
+    });
+  }
+
+  async getPriceStorage(priceId: Price['id']): Promise<PriceStorage> {
+    const price = await this.provider.prices.retrieve(priceId);
+
+    return {
+      productId: typeof price.product === 'string' ? price.product : price.product.id,
+      maxSpaceBytes: Number(price.metadata?.maxSpaceBytes),
+    };
+  }
+
+  async getChargeStatus({
+    chargeId,
+    paymentIntentId,
+  }: Pick<PaidInvoice, 'chargeId' | 'paymentIntentId'>): Promise<ChargeStatus | null> {
+    const resolvedChargeId = chargeId ?? (paymentIntentId && (await this.getLatestChargeId(paymentIntentId)));
+
+    if (!resolvedChargeId) return null;
+
+    const { refunded, disputed } = await this.provider.charges.retrieve(resolvedChargeId);
+
+    return { refunded, disputed };
   }
 
   async getConfirmationToken(confirmationTokenId: ConfirmationToken['id']): Promise<ConfirmationToken> {
@@ -258,6 +328,12 @@ export class StripeAdapter {
       }),
       ...(params.metadata && { metadata: params.metadata }),
     };
+  }
+
+  private async getLatestChargeId(paymentIntentId: string): Promise<string | undefined> {
+    const { latest_charge: latestCharge } = await this.provider.paymentIntents.retrieve(paymentIntentId);
+
+    return typeof latestCharge === 'string' ? latestCharge : latestCharge?.id;
   }
 
   private hasAnnualCommitment(price: Stripe.Price): boolean {
