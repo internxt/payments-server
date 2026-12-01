@@ -17,12 +17,20 @@ export class DetermineUserTier {
     private readonly stripeAdapter: StripeAdapter,
   ) {}
 
-  async determine(user: User, userType: UserType.Individual | UserType.Business): Promise<UserTierResult> {
+  async determine(
+    user: User,
+    userType: UserType.Individual | UserType.Business,
+    purchased: 'subscription' | 'lifetime',
+  ): Promise<UserTierResult> {
     const isBusiness = userType === UserType.Business;
     const subscription = await this.fromSubscription(user, userType);
 
     if (isBusiness) {
       return subscription ?? { source: 'free' };
+    }
+
+    if (purchased === 'subscription' && subscription) {
+      return subscription;
     }
 
     const lifetime = await this.fromLifetimes(user);

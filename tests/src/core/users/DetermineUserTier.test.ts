@@ -121,7 +121,7 @@ describe('Determining the tier of a user', () => {
       mockStripe({});
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual);
+      const result = await determineUserTier.determine(user, UserType.Individual, 'subscription');
 
       expect(result).toStrictEqual({ source: 'free' });
     });
@@ -132,7 +132,7 @@ describe('Determining the tier of a user', () => {
       mockStripe({ prices: [essentialPrice], subscriptions: [activeSubscription(essentialPrice)] });
       mockTiers({ tiers: [essentialTier] });
 
-      const result = await determineUserTier.determine(user, UserType.Individual);
+      const result = await determineUserTier.determine(user, UserType.Individual, 'subscription');
 
       expect(result).toStrictEqual({
         source: 'subscription',
@@ -146,7 +146,7 @@ describe('Determining the tier of a user', () => {
       mockStripe({ prices: [tierlessPrice], subscriptions: [activeSubscription(tierlessPrice)] });
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual);
+      const result = await determineUserTier.determine(user, UserType.Individual, 'subscription');
 
       expect(result).toStrictEqual({ source: 'subscription', tier: null, maxSpaceBytes: 500 });
     });
@@ -161,7 +161,7 @@ describe('Determining the tier of a user', () => {
       mockStripe({ prices: [priceWithoutStorage], subscriptions: [activeSubscription(priceWithoutStorage)] });
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual);
+      const result = await determineUserTier.determine(user, UserType.Individual, 'subscription');
 
       expect(result).toStrictEqual({ source: 'free' });
     });
@@ -175,7 +175,7 @@ describe('Determining the tier of a user', () => {
       mockStripe({ prices: [dollarPrice], subscriptions: [activeSubscription(dollarPrice)] });
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual);
+      const result = await determineUserTier.determine(user, UserType.Individual, 'subscription');
 
       expect(result).toStrictEqual({ source: 'subscription', tier: null, maxSpaceBytes: 700 });
     });
@@ -189,7 +189,7 @@ describe('Determining the tier of a user', () => {
       });
       mockTiers({ tiers: [premiumTier] });
 
-      const result = await determineUserTier.determine(user, UserType.Individual);
+      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
 
       expect(result).toStrictEqual({
         source: 'lifetime',
@@ -214,7 +214,7 @@ describe('Determining the tier of a user', () => {
       });
       mockTiers({ tiers: [premiumTier, ultimateTier] });
 
-      const result = await determineUserTier.determine(user, UserType.Individual);
+      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
 
       expect(result).toStrictEqual({
         source: 'lifetime',
@@ -232,12 +232,12 @@ describe('Determining the tier of a user', () => {
       });
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual);
+      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
 
       expect(result).toStrictEqual({ source: 'lifetime', tier: null, maxSpaceBytes: 3000 });
     });
 
-    test('When the user has a lifetime and an active subscription at the same time, then the lifetime wins', async () => {
+    test('When a lifetime is bought by a user with an active subscription, then the lifetime wins', async () => {
       const premiumPrice = lifetimePrice('prod_premium', '1000');
       const premiumTier = tierWithSpace('prod_premium', 'lifetime', 1000);
       const essentialPrice = subscriptionPrice('prod_essential', '500');
@@ -249,7 +249,46 @@ describe('Determining the tier of a user', () => {
       });
       mockTiers({ tiers: [premiumTier, essentialTier] });
 
-      const result = await determineUserTier.determine(user, UserType.Individual);
+      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
+
+      expect(result).toStrictEqual({
+        source: 'lifetime',
+        tier: premiumTier,
+        maxSpaceBytes: 1000,
+      });
+    });
+
+    test('When a subscription is bought by a user who owns a lifetime, then the subscription is applied', async () => {
+      const premiumPrice = lifetimePrice('prod_premium', '1000');
+      const premiumTier = tierWithSpace('prod_premium', 'lifetime', 1000);
+      const ultimatePrice = subscriptionPrice('prod_ultimate', '5000');
+      const ultimateTier = tierWithSpace('prod_ultimate', 'subscription', 5000);
+      mockStripe({
+        invoicesByCustomer: { cus_main: [paidByCard(premiumPrice, 'pi_premium')] },
+        prices: [premiumPrice, ultimatePrice],
+        subscriptions: [activeSubscription(ultimatePrice)],
+      });
+      mockTiers({ tiers: [premiumTier, ultimateTier] });
+
+      const result = await determineUserTier.determine(user, UserType.Individual, 'subscription');
+
+      expect(result).toStrictEqual({
+        source: 'subscription',
+        tier: ultimateTier,
+        maxSpaceBytes: 5000,
+      });
+    });
+
+    test('When a subscription is bought but it is no longer active, then the lifetimes the user owns are applied', async () => {
+      const premiumPrice = lifetimePrice('prod_premium', '1000');
+      const premiumTier = tierWithSpace('prod_premium', 'lifetime', 1000);
+      mockStripe({
+        invoicesByCustomer: { cus_main: [paidByCard(premiumPrice, 'pi_premium')] },
+        prices: [premiumPrice],
+      });
+      mockTiers({ tiers: [premiumTier] });
+
+      const result = await determineUserTier.determine(user, UserType.Individual, 'subscription');
 
       expect(result).toStrictEqual({
         source: 'lifetime',
@@ -278,7 +317,7 @@ describe('Determining the tier of a user', () => {
       });
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual);
+      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
 
       expect(result).toStrictEqual({ source: 'lifetime', tier: null, maxSpaceBytes: 1000 });
     });
@@ -288,7 +327,7 @@ describe('Determining the tier of a user', () => {
       mockStripe({ invoicesByCustomer: { cus_main: [paidOutsideStripe(licensePrice)] }, prices: [licensePrice] });
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual);
+      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
 
       expect(result).toStrictEqual({ source: 'lifetime', tier: null, maxSpaceBytes: 3000 });
     });
@@ -298,7 +337,7 @@ describe('Determining the tier of a user', () => {
       mockStripe({});
       mockTiers({ storedTiers: [grantedTier] });
 
-      const result = await determineUserTier.determine(user, UserType.Individual);
+      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
 
       expect(result).toStrictEqual({ source: 'lifetime', tier: grantedTier, maxSpaceBytes: FREE_PLAN_BYTES_SPACE });
     });
@@ -315,7 +354,7 @@ describe('Determining the tier of a user', () => {
       });
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual);
+      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
 
       expect(result).toStrictEqual({ source: 'lifetime', tier: null, maxSpaceBytes: 3000 });
     });
@@ -332,8 +371,8 @@ describe('Determining the tier of a user', () => {
       mockTiers({ tiers: [premiumTier] });
       const cancelSpy = jest.spyOn(stripe.subscriptions, 'cancel');
 
-      const firstResult = await determineUserTier.determine(user, UserType.Individual);
-      const secondResult = await determineUserTier.determine(user, UserType.Individual);
+      const firstResult = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
+      const secondResult = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
 
       expect(secondResult).toStrictEqual(firstResult);
       expect(cancelSpy).not.toHaveBeenCalled();
@@ -353,7 +392,7 @@ describe('Determining the tier of a user', () => {
       mockTiers({ tiers: [businessTier] });
       jest.spyOn(productsRepository, 'findByType').mockResolvedValue([{ paymentGatewayId: 'prod_business' }] as any);
 
-      const result = await determineUserTier.determine(user, UserType.Business);
+      const result = await determineUserTier.determine(user, UserType.Business, 'subscription');
 
       expect(result).toStrictEqual({
         source: 'subscription',
@@ -371,7 +410,7 @@ describe('Determining the tier of a user', () => {
       mockTiers({});
       jest.spyOn(productsRepository, 'findByType').mockResolvedValue([]);
 
-      const result = await determineUserTier.determine(user, UserType.Business);
+      const result = await determineUserTier.determine(user, UserType.Business, 'subscription');
 
       expect(result).toStrictEqual({ source: 'free' });
     });
