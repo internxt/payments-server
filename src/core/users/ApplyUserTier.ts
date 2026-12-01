@@ -17,8 +17,9 @@ export class ApplyUserTier {
   async apply(
     user: User & { email: string },
     userType: UserType.Individual | UserType.Business,
+    purchased: 'subscription' | 'lifetime',
   ): Promise<UserTierResult> {
-    const entitledPlan = await this.determineUserTier.determine(user, userType);
+    const entitledPlan = await this.determineUserTier.determine(user, userType, purchased);
     const isFree = entitledPlan.source === 'free';
     const isLifetime = entitledPlan.source === 'lifetime';
 

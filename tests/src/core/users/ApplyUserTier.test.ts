@@ -79,8 +79,9 @@ describe('Applying the tier of a user', () => {
     const premium = tierWith({ id: 'premium', maxSpaceBytes: 1000, vpnFeatureId: 'vpn_premium', mail: true });
     const effects = givenUser({ determined: { source: 'lifetime', tier: premium, maxSpaceBytes: 3000 } });
 
-    await applyUserTier.apply(user, UserType.Individual);
+    await applyUserTier.apply(user, UserType.Individual, 'lifetime');
 
+    expect(determineUserTier.determine).toHaveBeenCalledWith(user, UserType.Individual, 'lifetime');
     expect(effects.storage).toHaveBeenCalledWith('user-uuid', 3000, 'drive_premium');
     expect(effects.enableVpn).toHaveBeenCalledWith('user-uuid', 'vpn_premium');
     expect(effects.reactivateMail).toHaveBeenCalledWith('user-uuid');
@@ -96,7 +97,7 @@ describe('Applying the tier of a user', () => {
       currentTier: essential,
     });
 
-    await applyUserTier.apply(user, UserType.Individual);
+    await applyUserTier.apply(user, UserType.Individual, 'subscription');
 
     expect(effects.storage).toHaveBeenCalledWith('user-uuid', 2000, 'drive_free');
     expect(effects.suspendMail).toHaveBeenCalledWith('user-uuid');
@@ -109,7 +110,7 @@ describe('Applying the tier of a user', () => {
     const essential = tierWith({ id: 'essential', maxSpaceBytes: 500, vpnFeatureId: 'vpn_essential' });
     const effects = givenUser({ determined: { source: 'free' }, currentTier: essential });
 
-    await applyUserTier.apply(user, UserType.Individual);
+    await applyUserTier.apply(user, UserType.Individual, 'subscription');
 
     expect(effects.storage).toHaveBeenCalledWith('user-uuid', 1, 'drive_free');
     expect(effects.disableVpn).toHaveBeenCalledWith('user-uuid', 'vpn_essential');
@@ -124,7 +125,7 @@ describe('Applying the tier of a user', () => {
       currentTier: essential,
     });
 
-    await applyUserTier.apply(user, UserType.Individual);
+    await applyUserTier.apply(user, UserType.Individual, 'subscription');
 
     expect(effects.enableVpn).toHaveBeenCalledWith('user-uuid', 'vpn_premium');
     expect(effects.disableVpn).not.toHaveBeenCalled();
@@ -139,7 +140,7 @@ describe('Applying the tier of a user', () => {
       currentTier: premium,
     });
 
-    await applyUserTier.apply(user, UserType.Individual);
+    await applyUserTier.apply(user, UserType.Individual, 'subscription');
 
     expect(effects.enableVpn).not.toHaveBeenCalled();
     expect(effects.disableVpn).toHaveBeenCalledWith('user-uuid', 'vpn_premium');
@@ -155,7 +156,7 @@ describe('Applying the tier of a user', () => {
     });
     effects.enableVpn.mockRejectedValue(new Error('VPN service is down'));
 
-    await expect(applyUserTier.apply(user, UserType.Individual)).rejects.toThrow('VPN service is down');
+    await expect(applyUserTier.apply(user, UserType.Individual, 'subscription')).rejects.toThrow('VPN service is down');
 
     expect(usersTiersRepository.updateUserTier).not.toHaveBeenCalled();
   });
@@ -163,7 +164,7 @@ describe('Applying the tier of a user', () => {
   test('When there is no business plan to apply, then the individual plan of the user is left untouched', async () => {
     const effects = givenUser({ determined: { source: 'free' } });
 
-    await applyUserTier.apply(user, UserType.Business);
+    await applyUserTier.apply(user, UserType.Business, 'subscription');
 
     expect(effects.storage).not.toHaveBeenCalled();
     expect(effects.suspendMail).not.toHaveBeenCalled();
@@ -174,7 +175,7 @@ describe('Applying the tier of a user', () => {
   test('When a user without any stored tier is left with nothing, then the free features are applied and nothing is removed', async () => {
     const effects = givenUser({ determined: { source: 'free' } });
 
-    await applyUserTier.apply(user, UserType.Individual);
+    await applyUserTier.apply(user, UserType.Individual, 'subscription');
 
     expect(effects.storage).toHaveBeenCalledWith('user-uuid', 1, 'drive_free');
     expect(effects.disableVpn).not.toHaveBeenCalled();
@@ -189,8 +190,8 @@ describe('Applying the tier of a user', () => {
       currentTier: premium,
     });
 
-    await applyUserTier.apply(user, UserType.Individual);
-    await applyUserTier.apply(user, UserType.Individual);
+    await applyUserTier.apply(user, UserType.Individual, 'lifetime');
+    await applyUserTier.apply(user, UserType.Individual, 'lifetime');
 
     expect(effects.storage).toHaveBeenNthCalledWith(1, 'user-uuid', 3000, 'drive_premium');
     expect(effects.storage).toHaveBeenNthCalledWith(2, 'user-uuid', 3000, 'drive_premium');
@@ -204,7 +205,7 @@ describe('Applying the tier of a user', () => {
     const businessPro = tierWith({ id: 'business_pro', maxSpaceBytes: 9000, business: true });
     const effects = givenUser({ determined: { source: 'subscription', tier: businessPro, maxSpaceBytes: 9000 } });
 
-    await expect(applyUserTier.apply(user, UserType.Business)).rejects.toThrow(
+    await expect(applyUserTier.apply(user, UserType.Business, 'subscription')).rejects.toThrow(
       'Workspaces feature is not available anymore',
     );
 
