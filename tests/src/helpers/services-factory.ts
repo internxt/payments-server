@@ -19,6 +19,7 @@ import { LicenseCodesRepository } from '../../../src/core/users/LicenseCodeRepos
 import { UsersCouponsRepository } from '../../../src/core/coupons/UsersCouponsRepository';
 import testFactory from '../utils/factory';
 import { loadConfig } from '../../../src/config';
+import { ApplyUserTier } from '../../../src/core/users/ApplyUserTier';
 import { DetermineLifetimeConditions } from '../../../src/core/users/DetermineLifetimeConditions';
 import { DetermineUserTier } from '../../../src/core/users/DetermineUserTier';
 import { ObjectStorageWebhookHandler } from '../../../src/webhooks/events/ObjectStorageWebhookHandler';
@@ -46,6 +47,7 @@ export interface TestServices {
   licenseCodesService: LicenseCodesService;
   cacheService: CacheService;
   determineLifetimeConditions: DetermineLifetimeConditions;
+  applyUserTier: ApplyUserTier;
   determineUserTier: DetermineUserTier;
   objectStorageWebhookHandler: ObjectStorageWebhookHandler;
   invoiceCompletedHandler: InvoiceCompletedHandler;
@@ -117,6 +119,7 @@ export const createTestServices = (overrides: TestServiceOverrides = {}): TestSe
   const objectStorageService = new ObjectStorageService(paymentService, config, axios);
   const determineLifetimeConditions = new DetermineLifetimeConditions(paymentService, tiersService, stripeAdapter);
   const determineUserTier = new DetermineUserTier(paymentService, tiersService, stripeAdapter);
+  const applyUserTier = new ApplyUserTier(determineUserTier, tiersService, usersService, cacheService);
   const objectStorageWebhookHandler = new ObjectStorageWebhookHandler(objectStorageService, paymentService);
   const preCreatedUserService = new PreCreatedUserService(overrides.httpClient ?? createHttpClient(), config);
   const invoiceCompletedHandler = new InvoiceCompletedHandler({
@@ -150,6 +153,7 @@ export const createTestServices = (overrides: TestServiceOverrides = {}): TestSe
     licenseCodesService,
     cacheService,
     determineLifetimeConditions,
+    applyUserTier,
     determineUserTier,
     objectStorageWebhookHandler,
     invoiceCompletedHandler,
