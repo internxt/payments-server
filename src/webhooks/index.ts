@@ -123,13 +123,13 @@ export function webhookHandler({
           const invoice = await paymentService.getInvoice(event.data.object.id);
           const customer = await stripeAdapter.getCustomer(invoice.customer as string);
 
-          await invoiceCompletedHandler.run({
+          const result = await invoiceCompletedHandler.run({
             invoice,
             customer,
             status: invoice.status as string,
           });
 
-          break;
+          return rep.status(200).send(result);
         }
 
         case 'setup_intent.succeeded':

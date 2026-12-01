@@ -1,17 +1,21 @@
 import Stripe from 'stripe';
 import { SUBSCRIPTION_EARLY_CANCELLATION_KEY } from '../../../constants';
-import { DetermineLifetimeConditions } from '../../../core/users/DetermineLifetimeConditions';
-import { Service, Tier } from '../../../core/users/Tier';
+import { ApplyUserTier } from '../../../core/users/ApplyUserTier';
+import { PlanToApply } from '../../../core/users/ResolvePlanToApply';
+import { Tier } from '../../../core/users/Tier';
 import { User, UserType } from '../../../core/users/User';
 import { NotFoundError } from '../../../errors/Errors';
-import { UserNotFoundError } from '../../../errors/PaymentErrors';
+import {
+  NotFoundSubscriptionError,
+  RevokedPurchaseError,
+  UnlinkedCustomerError,
+  UserNotFoundError,
+} from '../../../errors/PaymentErrors';
 import { CouponNotBeingTrackedError } from '../../../errors/UsersErrors';
 import { StripeAdapter } from '../../../infrastructure/adapters/stripe.adapter';
 import { Customer } from '../../../infrastructure/domain/entities/customer';
 import Logger from '../../../Logger';
-import CacheService from '../../../services/cache.service';
 import { PaymentService } from '../../../services/payment.service';
-import { StorageService } from '../../../services/storage.service';
 import { TierNotFoundError, TiersService } from '../../../services/tiers.service';
 import { UsersService } from '../../../services/users.service';
 import { PriceMetadata } from '../../../types/stripe';
@@ -21,16 +25,15 @@ import { PreCreatedUserService } from '../../../services/preCreatedUser.service'
 import { PreCreatedUserNotFoundError } from '../../../errors/PreCreatedUsersErrors';
 import { PreCreatedUser } from '../../../core/users/PreCreatedUser';
 import { getDiscountCouponId } from '../../../utils/coupon';
+import { InvoiceCompletedResult, Purchase } from './types';
 
 interface InvoiceCompletedHandlerAttributes {
-  determineLifetimeConditions: DetermineLifetimeConditions;
+  applyUserTier: ApplyUserTier;
   objectStorageWebhookHandler: ObjectStorageWebhookHandler;
   paymentService: PaymentService;
-  storageService: StorageService;
   tiersService: TiersService;
   usersService: UsersService;
   preCreatedUserService: PreCreatedUserService;
-  cacheService: CacheService;
   stripeAdapter: StripeAdapter;
 }
 
@@ -41,154 +44,201 @@ export interface InvoiceCompletedHandlerPayload {
 }
 
 export class InvoiceCompletedHandler {
-  private readonly determineLifetimeConditions: DetermineLifetimeConditions;
+  private readonly applyUserTier: ApplyUserTier;
   private readonly objectStorageWebhookHandler: ObjectStorageWebhookHandler;
   private readonly paymentService: PaymentService;
-  private readonly storageService: StorageService;
   private readonly tiersService: TiersService;
   private readonly usersService: UsersService;
-  private readonly cacheService: CacheService;
   private readonly preCreatedUserService: PreCreatedUserService;
   private readonly stripeAdapter: StripeAdapter;
 
   constructor({
-    determineLifetimeConditions,
+    applyUserTier,
     objectStorageWebhookHandler,
     paymentService,
-    storageService,
     tiersService,
     usersService,
-    cacheService,
     preCreatedUserService,
     stripeAdapter,
   }: InvoiceCompletedHandlerAttributes) {
-    this.determineLifetimeConditions = determineLifetimeConditions;
+    this.applyUserTier = applyUserTier;
     this.objectStorageWebhookHandler = objectStorageWebhookHandler;
     this.paymentService = paymentService;
-    this.storageService = storageService;
     this.tiersService = tiersService;
     this.usersService = usersService;
-    this.cacheService = cacheService;
     this.preCreatedUserService = preCreatedUserService;
     this.stripeAdapter = stripeAdapter;
   }
 
-  /**
-   * Process a completed invoice.
-   *
-   * @param payload - The webhook payload, with the customer, invoice, and status.
-   * @returns A promise that resolves when the invoice has been processed.
-   */
-  async run(payload: InvoiceCompletedHandlerPayload): Promise<void> {
-    const { customer, invoice, status: invoiceStatus } = payload;
-    const invoiceId = invoice.id;
-    const customerId = customer.id;
-    const customerEmail = customer.email;
-    const isInvoicePaid = invoiceStatus === 'paid';
-    const isChargeRemainingSubscriptionAmount = invoice.metadata?.type === SUBSCRIPTION_EARLY_CANCELLATION_KEY;
-    const subscriptionId = invoice.metadata?.subscriptionId;
+  async run({ customer, invoice, status }: InvoiceCompletedHandlerPayload): Promise<InvoiceCompletedResult> {
+    Logger.info(`Processing invoice ${invoice.id} for customer ${customer.id}...`);
 
-    Logger.info(`Processing invoice ${invoiceId} for customer ${customerId}...`);
+    const purchase = await this.identifyPurchase(invoice, status);
+    const isLifetimePurchase = purchase.type === 'lifetime';
 
-    if (!isInvoicePaid) {
-      Logger.info(`Invoice ${invoiceId} not paid, skipping processing`);
-      return;
+    switch (purchase.type) {
+      case 'not-paid':
+        Logger.info(`Invoice ${invoice.id} not paid, skipping processing`);
+        return { status: 'skipped', reason: 'Invoice is not paid' };
+      case 'early-cancellation':
+        Logger.info(`Invoice ${invoice.id} is for early cancellation, cancelling subscription...`);
+        return this.cancelEarly(purchase.subscriptionId);
+      case 'object-storage':
+        Logger.info(`Invoice ${invoice.id} is for object storage, reactivating account if needed...`);
+        await this.objectStorageWebhookHandler.reactivateObjectStorageAccount(customer, invoice);
+        return { status: 'processed' };
+      case 'business':
+        Logger.info(`Invoice ${invoice.id} is for a business plan, which is no longer supported. Skipping it`);
+        return { status: 'skipped', reason: 'Business plans are no longer supported' };
+      default:
+        break;
     }
 
-    // If the invoice is for early cancellation, cancel the subscription
-    if (isChargeRemainingSubscriptionAmount && subscriptionId) {
-      Logger.info(`Invoice ${invoiceId} is for early cancellation, cancelling subscription...`);
-      await this.stripeAdapter.cancelSubscription(subscriptionId);
-      return;
-    }
+    const { uuid: userUuid, preCreatedUser } = await this.getUserUuid(customer.id, customer.email);
+    await this.upsertPaymentsUser(customer.id, userUuid);
+    const user = await this.usersService.findUserByUuid(userUuid);
 
-    const items = await this.paymentService.getInvoiceLineItems(invoiceId);
-    const priceDetails = items.data?.[0]?.pricing?.price_details;
-
-    if (!priceDetails) {
-      throw new NotFoundError(`There is no price in the invoice ${invoiceId}. Customer ID: ${customerId}`);
-    }
-
-    const product = await this.paymentService.getProduct(priceDetails.product);
-    const { maxSpaceBytes, planType, productId, productType } = this.getPriceData(
-      priceDetails.price as Stripe.Price,
-      product,
-    );
-
-    const isLifetimePlan = planType === 'one_time';
-    const isBusinessPlan = productType === UserType.Business;
-    const isObjStoragePlan = productType === UserType.ObjectStorage;
-
-    if (isObjStoragePlan) {
-      Logger.info(`Invoice ${invoiceId} is for object storage, reactivating account if needed...`);
-      return this.objectStorageWebhookHandler.reactivateObjectStorageAccount(customer, invoice);
-    }
-
-    const tierBillingType = isLifetimePlan ? 'lifetime' : 'subscription';
-    const tier = await this.tiersService.getTierProductsByProductsId(productId, tierBillingType).catch((err) => {
-      if (err instanceof TierNotFoundError) {
-        return null;
-      }
-
-      throw err;
-    });
-
-    const isOldProduct = !tier;
-    const email = customer.email ?? customerEmail;
-
-    const { uuid: userUuid, preCreatedUser } = await this.getUserUuid(customerId, email);
-
-    Logger.info(
-      `Tier with product ID ${tier?.productId} found to apply it to the user with customer ID: ${customerId} and User id: ${userUuid}`,
-    );
-
-    await this.updateOrInsertUser({ customerId: customer.id, userUuid, isLifetimePlan, isBusinessPlan });
-
-    Logger.info(
-      `User with customer ID ${customer.id} and user id: ${userUuid} inserted/updated successfully in the Users collection`,
-    );
-
-    if (isOldProduct) {
-      await this.handleOldProduct(userUuid, Number(maxSpaceBytes));
-      Logger.info(
-        `Old product handled successfully for user with customer Id: ${customerId} and uuid: ${userUuid}. Storage of ${maxSpaceBytes} applied`,
-      );
-    } else {
-      const localUser = await this.usersService.findUserByUuid(userUuid);
-
-      await this.handleNewProduct({
-        user: { ...localUser, email: email as string },
-        isLifetimePlan,
-        productId,
-        customer,
-        tier,
-      });
-
-      await this.updateOrInsertUserTier({
-        isBusinessPlan,
-        userId: localUser.id,
-        newTier: tier,
-      });
-
-      Logger.info(
-        `New tier with ID ${tier.id} and product with ID ${tier.productId} handled successfully for user with customer Id: ${customerId} and uuid: ${userUuid}`,
-      );
+    if (!isLifetimePurchase) {
+      await this.assertSubscriptionIsActive(invoice.id, customer.id);
     }
 
     await this.handleUserCouponRelationship({
       userUuid,
       invoice,
-      invoiceLineItem: items.data[0],
-      isLifetimePlan,
+      invoiceLineItem: purchase.lineItem,
+      isLifetimePlan: isLifetimePurchase,
     });
 
-    if (preCreatedUser) {
-      await this.preCreatedUserService.sendSetupEmail(preCreatedUser.uuid, tier?.label);
+    let appliedPlan: PlanToApply;
+
+    try {
+      appliedPlan = await this.applyUserTier.apply(
+        { ...user, customerId: customer.id, email: customer.email },
+        { billingType: purchase.type, invoiceId: invoice.id },
+      );
+    } catch (error) {
+      if (!(error instanceof RevokedPurchaseError)) throw error;
+
+      Logger.info(`Invoice ${invoice.id} was refunded or disputed before being processed. Skipping it`);
+      return { status: 'skipped', reason: 'Purchase was refunded or disputed' };
     }
 
-    await this.clearUserRelatedCache(customerId, userUuid);
+    if (isLifetimePurchase) {
+      await this.cancelIndividualSubscription(customer.id);
+    }
+    const purchasedTier = await this.findTier(purchase.productId, purchase.type);
+    const isPurchasedTierApplied = appliedPlan.tier?.id === purchasedTier?.id;
 
-    Logger.info(`Invoice ${invoiceId} processed successfully for user ${userUuid}`);
+    if (purchasedTier && !isPurchasedTierApplied) {
+      Logger.warn(
+        `Invoice ${invoice.id} bought tier ${purchasedTier.id} but user ${userUuid} ended with a ${appliedPlan.billingType} plan`,
+      );
+    }
+
+    if (preCreatedUser) {
+      await this.preCreatedUserService.sendSetupEmail(preCreatedUser.uuid, purchasedTier?.label);
+    }
+
+    Logger.info(`Invoice ${invoice.id} processed successfully for user ${userUuid}`);
+
+    return { status: 'processed' };
+  }
+
+  private async identifyPurchase(invoice: Stripe.Invoice, status: string): Promise<Purchase> {
+    if (status !== 'paid') return { type: 'not-paid' };
+
+    const subscriptionIdInInvoiceMeta = invoice.metadata?.subscriptionId;
+
+    if (invoice.metadata?.type === SUBSCRIPTION_EARLY_CANCELLATION_KEY && subscriptionIdInInvoiceMeta) {
+      return { type: 'early-cancellation', subscriptionId: subscriptionIdInInvoiceMeta };
+    }
+
+    const items = await this.paymentService.getInvoiceLineItems(invoice.id);
+    const lineItem = items.data?.[0];
+    const priceDetails = lineItem?.pricing?.price_details;
+
+    if (!priceDetails) {
+      throw new NotFoundError(`There is no price in the invoice ${invoice.id}. Customer ID: ${invoice.customer}`);
+    }
+
+    const product = await this.paymentService.getProduct(priceDetails.product);
+    const productId = product.id;
+    const productMetadataType = product.metadata?.type;
+
+    if (productMetadataType === UserType.ObjectStorage) return { type: 'object-storage' };
+    if (productMetadataType === UserType.Business) return { type: 'business' };
+
+    const { planType } = ((priceDetails.price as Stripe.Price).metadata ?? {}) as Partial<PriceMetadata>;
+    const productType = planType?.trim() === 'one_time' ? 'lifetime' : 'subscription';
+
+    return {
+      type: productType,
+      productId,
+      lineItem,
+    };
+  }
+
+  private async cancelEarly(subscriptionId: string): Promise<InvoiceCompletedResult> {
+    const subscription = await this.stripeAdapter.getSubscription(subscriptionId);
+
+    if (subscription.status === 'canceled') {
+      Logger.info(`Subscription ${subscriptionId} is already cancelled. Skipping it`);
+      return { status: 'skipped', reason: 'Subscription is already cancelled' };
+    }
+
+    await this.stripeAdapter.cancelSubscription(subscriptionId);
+
+    return { status: 'processed' };
+  }
+
+  private async cancelIndividualSubscription(customerId: Customer['id']): Promise<void> {
+    const subscription = await this.paymentService
+      .getActiveSubscriptionEntity(customerId, UserType.Individual)
+      .catch((error) => {
+        if (error instanceof NotFoundSubscriptionError) return null;
+        throw error;
+      });
+
+    // If the user has sub, we need to cancel it at the moment. We can't use payment service as we use
+    // this function for commitment
+    if (subscription) {
+      await this.stripeAdapter.cancelSubscription(subscription.id);
+    }
+  }
+
+  private async assertSubscriptionIsActive(invoiceId: Stripe.Invoice['id'], customerId: Customer['id']): Promise<void> {
+    await this.paymentService.getActiveSubscriptionEntity(customerId, UserType.Individual).catch((error) => {
+      if (!(error instanceof NotFoundSubscriptionError)) throw error;
+
+      throw new NotFoundError(`Invoice ${invoiceId} is paid but customer ${customerId} has no active subscription yet`);
+    });
+  }
+
+  private async upsertPaymentsUser(customerId: Customer['id'], userUuid: User['uuid']): Promise<void> {
+    const userByCustomerId = await this.usersService.findUserByCustomerID(customerId).catch(this.nullIfUserNotFound);
+
+    if (userByCustomerId) {
+      await this.usersService.updateUser(customerId, { uuid: userUuid });
+      return;
+    }
+
+    const userByUuid = await this.usersService.findUserByUuid(userUuid).catch(this.nullIfUserNotFound);
+
+    if (userByUuid) throw new UnlinkedCustomerError(customerId, userUuid);
+
+    await this.usersService.insertUser({ customerId, uuid: userUuid, lifetime: false });
+  }
+
+  private nullIfUserNotFound(error: unknown): null {
+    if (error instanceof UserNotFoundError) return null;
+    throw error;
+  }
+
+  private async findTier(productId: Stripe.Product['id'], purchaseType: 'lifetime' | 'subscription') {
+    return this.tiersService.getTierProductsByProductsId(productId, purchaseType).catch((error): Tier | null => {
+      if (error instanceof TierNotFoundError) return null;
+      throw error;
+    });
   }
 
   /**
@@ -247,246 +297,6 @@ export class InvoiceCompletedHandler {
     throw new NotFoundError(`User with email ${customerEmail} and customer ID ${customerId} not found`);
   }
 
-  private getPriceData(
-    price: Stripe.Price,
-    product: Stripe.Product,
-  ): {
-    productId: string;
-    productType: string;
-    planType: string;
-    maxSpaceBytes?: string;
-  } {
-    const productId = product.id;
-    const productType = product.metadata?.type;
-    const metadata = price.metadata as PriceMetadata;
-    const planType = metadata?.planType;
-    const maxSpaceBytes = metadata?.maxSpaceBytes;
-
-    return {
-      productId,
-      productType,
-      planType,
-      maxSpaceBytes,
-    };
-  }
-
-  /**
-   * Updates an existing user or inserts a new user based on the provided parameters.
-   *
-   * @param {string} params.customerId - The customer ID associated with the user.
-   * @param {string} params.userUuid - The UUID of the user.
-   * @param {boolean} params.isLifetimePlan - Indicates if the user is on a lifetime plan.
-   * @param {boolean} params.isBusinessPlan - Indicates if the user is on a business plan.
-   * @returns {Promise<void>} - A promise that resolves when the operation is complete.
-   *
-   * If a user with the given customer ID is found, their lifetime status is updated
-   * based on the type of plan. If no user is found, a new user is inserted with the
-   * provided details.
-   */
-  private async updateOrInsertUser({
-    customerId,
-    userUuid,
-    isLifetimePlan,
-    isBusinessPlan,
-  }: {
-    customerId: string;
-    userUuid: string;
-    isLifetimePlan: boolean;
-    isBusinessPlan: boolean;
-  }): Promise<void> {
-    try {
-      const userByCustomerId = await this.usersService.findUserByCustomerID(customerId);
-      const isLifetimeCurrentSub = isBusinessPlan ? userByCustomerId.lifetime : isLifetimePlan;
-
-      await this.usersService.updateUser(customerId, {
-        lifetime: isLifetimeCurrentSub,
-        uuid: userUuid,
-      });
-    } catch (error) {
-      if (error instanceof UserNotFoundError) {
-        return this.usersService.insertUser({
-          customerId,
-          uuid: userUuid,
-          lifetime: isLifetimePlan,
-        });
-      }
-
-      throw error;
-    }
-  }
-
-  /**
-   * Handle the case where the user has an old product and has purchased a new one.
-   * This will update the user's storage with the new max space bytes.
-   * @param userUuid The uuid of the user
-   * @param maxSpaceBytes The new max space bytes
-   */
-  private async handleOldProduct(userUuid: string, maxSpaceBytes: number): Promise<void> {
-    const freeTier = await this.tiersService.getTierProductsByProductsId('free');
-    return this.storageService.updateUserStorageAndTier(
-      userUuid,
-      maxSpaceBytes,
-      freeTier.featuresPerService[Service.Drive].foreignTierId,
-    );
-  }
-
-  /**
-   * Handles the processing of a new product for a user, applying the necessary features
-   * and determining lifetime conditions if applicable.
-   *
-   * This function checks if the product is a lifetime plan and adjusts the user's tier
-   * and max space bytes accordingly. It then applies drive and VPN features to the user
-   * based on the determined tier and max space bytes.
-   *
-   * @param user - The user for whom the product is being processed, includes their email.
-   * @param customer - The Stripe customer associated with the user.
-   * @param maxSpaceBytes - The maximum storage space in bytes associated with the product.
-   * @param isLifetimePlan - Boolean indicating whether the product is a lifetime plan.
-   * @param productId - The ID of the product being processed.
-   * @param totalQuantity - The total quantity of the product purchased.
-   * @param tier - The tier associated with the product.
-   * @throws Will log and throw an error if applying drive or VPN features fails.
-   */
-  private async handleNewProduct({
-    user,
-    customer,
-    isLifetimePlan,
-    productId,
-    tier,
-  }: {
-    user: User & { email: string };
-    customer: Customer;
-    isLifetimePlan: boolean;
-    productId: string;
-    tier: Tier;
-  }): Promise<void> {
-    let tierToApply = tier;
-    let lifetimeMaxSpaceBytesToApply;
-    const { email, ...userWithoutEmail } = user;
-    // Determine the lifetime conditions - whether the user stacks space and the higher tier he has
-    if (isLifetimePlan) {
-      try {
-        const { maxSpaceBytes: lifetimeMaxSpaceBytes, tier: lifetimeTier } =
-          await this.determineLifetimeConditions.determine(userWithoutEmail, productId);
-        tierToApply = lifetimeTier;
-        lifetimeMaxSpaceBytesToApply = Number(lifetimeMaxSpaceBytes);
-      } catch (error) {
-        Logger.error(
-          `Failed to determine lifetime conditions for user ${user.uuid} with customerId ${customer.id}. Error: ${(error as Error).message}`,
-        );
-      }
-    }
-
-    Logger.info(
-      `Applying new features from the tier ${tierToApply.productId} for user ${customer.id} and user id: ${user.id}`,
-    );
-
-    // Apply Drive features
-    try {
-      await this.tiersService.applyDriveFeatures(user, tierToApply, lifetimeMaxSpaceBytesToApply);
-      Logger.info(`Drive features applied for user ${user.uuid} with customerId ${customer.id}`);
-    } catch (error) {
-      Logger.error(
-        `Failed to apply drive features for user ${user.uuid} with customerId ${customer.id}. Error: ${(error as Error).message}`,
-      );
-      throw error;
-    }
-
-    // Apply VPN features
-    try {
-      await this.tiersService.applyVpnFeatures(user, tierToApply);
-      Logger.info(`VPN features applied for user ${user.uuid} with customerId ${customer.id}`);
-    } catch (error) {
-      Logger.error(
-        `Failed to apply VPN features for user ${user.uuid} with customerId ${customer.id}. Error: ${(error as Error).message}`,
-      );
-      throw error;
-    }
-
-    // Apply Mail features
-    try {
-      await this.tiersService.applyMailFeatures(user, tierToApply);
-      Logger.info(`Mail features applied for user ${user.uuid} with customerId ${customer.id}`);
-    } catch (error) {
-      Logger.error(
-        `Failed to apply Mail features for user ${user.uuid} with customerId ${customer.id}. Error: ${(error as Error).message}`,
-      );
-      throw error;
-    }
-  }
-
-  /**
-   * Updates or inserts a new user-tier relationship in the database.
-   *
-   * @param {object} options - Options to update or insert a user-tier relationship.
-   * @param {number} options.userId - The ID of the user.
-   * @param {number} options.tierId - The ID of the tier.
-   * @param {boolean} options.isBusinessPlan - Whether the user has a business plan.
-   * @returns {Promise<void>} Resolves when the user-tier relationship has been updated or inserted.
-   */
-  private async updateOrInsertUserTier({
-    userId,
-    newTier,
-    isBusinessPlan,
-  }: {
-    userId: User['id'];
-    newTier: Tier;
-    isBusinessPlan: boolean;
-  }): Promise<void> {
-    const { id: tierId, billingType: newBillingType } = newTier;
-    try {
-      let userTiers: Tier[];
-
-      try {
-        userTiers = await this.tiersService.getTiersProductsByUserId(userId);
-      } catch (error) {
-        if (error instanceof TierNotFoundError) {
-          userTiers = [];
-        } else {
-          throw error;
-        }
-      }
-
-      const userAlreadyHasIndividualPlan = userTiers.find((userTier) => {
-        return !userTier.featuresPerService[Service.Drive].workspaces.enabled;
-      });
-      const userAlreadyHasWorkspace = userTiers.find((userTier) => {
-        return userTier.featuresPerService[Service.Drive].workspaces.enabled;
-      });
-
-      const existingTier = isBusinessPlan ? userAlreadyHasWorkspace : userAlreadyHasIndividualPlan;
-
-      if (!existingTier) {
-        await this.tiersService.insertTierToUser(userId, tierId);
-        return;
-      }
-
-      const existingBillingType = existingTier.billingType;
-      const isBillingTypeDifferent = existingBillingType !== newBillingType;
-
-      const existingMaxSpace = Number(existingTier.featuresPerService[Service.Drive].maxSpaceBytes ?? 0);
-      const newMaxSpace = Number(newTier.featuresPerService[Service.Drive].maxSpaceBytes ?? 0);
-
-      const isLifetimePlan = newBillingType === 'lifetime' && existingTier.billingType === 'lifetime';
-      const isADifferentTier = existingTier.id !== tierId;
-
-      const shouldUpdateUserTier =
-        isBillingTypeDifferent ||
-        (isLifetimePlan && isADifferentTier && newMaxSpace > existingMaxSpace) ||
-        (!isLifetimePlan && isADifferentTier);
-
-      if (shouldUpdateUserTier) {
-        await this.tiersService.updateTierToUser(userId, existingTier.id, tierId);
-        return;
-      }
-
-      Logger.debug(`User ${userId} already has tier ${tierId}. No update required.`);
-    } catch (error) {
-      Logger.error(`Error while updating or inserting the user-tier relationship. Error: ${error}`);
-      throw error;
-    }
-  }
-
   /**
    * Handle the relationship between the user and the coupon.
    * If the invoice has a discount that we track internally and the coupon is not the free trial one,
@@ -509,39 +319,24 @@ export class InvoiceCompletedHandler {
   }): Promise<void> {
     try {
       const userData = await this.usersService.findUserByUuid(userUuid);
+      const userCoupons = await this.usersService.getStoredCouponsByUserId(userData.id);
 
       const discount = isLifetimePlan ? invoiceLineItem.discounts[0] : invoice.discounts?.[0];
       const couponId = getDiscountCouponId(discount);
 
-      if (couponId) {
-        await this.usersService.storeCouponUsedByUser(userData, couponId);
-      }
+      if (!couponId) return;
+
+      const userAlreadyRedeemedCoupon = userCoupons?.includes(couponId);
+
+      if (userAlreadyRedeemedCoupon) return;
+
+      await this.usersService.storeCouponUsedByUser(userData, couponId);
     } catch (err) {
       const error = err as Error;
       if (!(err instanceof CouponNotBeingTrackedError)) {
         Logger.error(`Error while adding user ${userUuid} and coupon: ${error.message}`);
         throw error;
       }
-    }
-  }
-
-  /**
-   * Clears the cache for a user, both the subscription and the used promo codes.
-   * @param customerId The Stripe customer Id
-   * @param userUuid The uuid of the user
-   */
-  private async clearUserRelatedCache(customerId: string, userUuid: string): Promise<void> {
-    try {
-      await this.cacheService.clearSubscription(customerId);
-      await this.cacheService.clearUsedUserPromoCodes(customerId);
-      await this.cacheService.clearUserTier(userUuid);
-      Logger.info(`Cache for user with uuid: ${userUuid} and customer Id: ${customerId} has been cleaned`);
-    } catch (err) {
-      const error = err as Error;
-      Logger.error(
-        `Error while trying to clear the cache in invoice completed handler for the customer ${customerId}. Error: ${error.message}`,
-      );
-      throw error;
     }
   }
 }

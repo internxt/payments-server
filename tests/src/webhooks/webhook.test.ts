@@ -207,7 +207,7 @@ describe('Webhook events', () => {
           .mockResolvedValueOnce(Customer.toDomain(mockedCustomer));
         const invoiceCompletedHandlerRunSpy = jest
           .spyOn(InvoiceCompletedHandler.prototype, 'run')
-          .mockResolvedValueOnce();
+          .mockResolvedValueOnce({ status: 'skipped', reason: 'Business plans are no longer supported' });
 
         const response = await app.inject({
           method: 'POST',
@@ -219,7 +219,8 @@ describe('Webhook events', () => {
           },
         });
 
-        expect(response.statusCode).toBe(204);
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toStrictEqual({ status: 'skipped', reason: 'Business plans are no longer supported' });
         expect(getCustomerSpy).toHaveBeenCalledWith(mockedInvoice.customer);
         expect(invoiceCompletedHandlerRunSpy).toHaveBeenCalledWith({
           invoice: currentInvoice,
@@ -232,7 +233,9 @@ describe('Webhook events', () => {
         const mockedInvoice = getInvoice({ status: 'paid' });
         jest.spyOn(getTestDependencies().stripe.invoices, 'retrieve').mockResolvedValue(mockedInvoice as any);
         jest.spyOn(StripeAdapter.prototype, 'getCustomer').mockResolvedValue(Customer.toDomain(getCustomer()));
-        const invoiceCompletedHandlerRunSpy = jest.spyOn(InvoiceCompletedHandler.prototype, 'run').mockResolvedValue();
+        const invoiceCompletedHandlerRunSpy = jest
+          .spyOn(InvoiceCompletedHandler.prototype, 'run')
+          .mockResolvedValue({ status: 'processed' });
         invoiceCompletedHandlerRunSpy.mockClear();
 
         for (const eventId of ['evt_paid_1', 'evt_paid_2']) {
@@ -250,7 +253,7 @@ describe('Webhook events', () => {
             headers: { 'stripe-signature': header, 'content-type': 'application/json' },
           });
 
-          expect(response.statusCode).toBe(204);
+          expect(response.statusCode).toBe(200);
         }
 
         const [firstHandler, secondHandler] = invoiceCompletedHandlerRunSpy.mock.contexts;
