@@ -1,53 +1,48 @@
 import { FREE_PLAN_BYTES_SPACE } from '../../constants';
-import { NotFoundSubscriptionError } from '../../errors/PaymentErrors';
+import { BadRequestError, NotFoundError } from '../../errors/Errors';
+import { NotFoundSubscriptionError, RevokedPurchaseError } from '../../errors/PaymentErrors';
 import { StripeAdapter } from '../../infrastructure/adapters/stripe.adapter';
 import { PaidInvoice } from '../../infrastructure/domain/types';
 import { PaymentService } from '../../services/payment.service';
 import { TierNotFoundError, TiersService } from '../../services/tiers.service';
 import { Service, Tier } from './Tier';
-import { User, UserType } from './User';
+import { User } from './User';
 
-export type UserTierResult =
-  { source: 'free' } | { source: 'subscription' | 'lifetime'; tier: Tier | null; maxSpaceBytes: number };
+export type PlanToApply = { billingType: Tier['billingType']; tier: Tier | null; maxSpaceBytes: number };
 
-export class DetermineUserTier {
+export type PlanPurchase = { billingType: Tier['billingType']; invoiceId: PaidInvoice['id'] };
+
+export class ResolvePlanToApply {
   constructor(
     private readonly paymentService: PaymentService,
     private readonly tiersService: TiersService,
     private readonly stripeAdapter: StripeAdapter,
   ) {}
 
-  async determine(
-    user: User,
-    userType: UserType.Individual | UserType.Business,
-    purchased: 'subscription' | 'lifetime',
-  ): Promise<UserTierResult> {
-    const isBusiness = userType === UserType.Business;
-    const subscription = await this.fromSubscription(user, userType);
+  async resolve(user: User, purchase: PlanPurchase): Promise<PlanToApply> {
+    switch (purchase.billingType) {
+      case 'subscription':
+        const subscription = await this.fromSubscription(user);
 
-    if (isBusiness) {
-      return subscription ?? { source: 'free' };
+        if (!subscription) throw new BadRequestError(`Subscription for user ${user.uuid} has been not found`);
+
+        return subscription;
+
+      case 'lifetime': {
+        const lifetime = await this.fromLifetimes(user, purchase.invoiceId);
+
+        if (!lifetime) throw new BadRequestError(`Lifetime for user ${user.uuid} has been not found`);
+
+        return lifetime;
+      }
     }
-
-    if (purchased === 'subscription' && subscription) {
-      return subscription;
-    }
-
-    const lifetime = await this.fromLifetimes(user);
-
-    return lifetime ?? subscription ?? { source: 'free' };
   }
 
-  private async fromSubscription(
-    user: User,
-    userType: UserType.Individual | UserType.Business,
-  ): Promise<UserTierResult | null> {
-    const subscription = await this.paymentService
-      .getActiveSubscriptionEntity(user.customerId, userType)
-      .catch((error) => {
-        if (error instanceof NotFoundSubscriptionError) return null;
-        throw error;
-      });
+  private async fromSubscription(user: User): Promise<PlanToApply | null> {
+    const subscription = await this.paymentService.getActiveSubscriptionEntity(user.customerId).catch((error) => {
+      if (error instanceof NotFoundSubscriptionError) return null;
+      throw error;
+    });
 
     if (!subscription) return null;
 
@@ -55,16 +50,30 @@ export class DetermineUserTier {
     const tier = await this.findTier(price.productId, 'subscription');
 
     if (tier) {
-      return { source: 'subscription', tier, maxSpaceBytes: tier.featuresPerService[Service.Drive].maxSpaceBytes };
+      return { billingType: 'subscription', tier, maxSpaceBytes: tier.featuresPerService[Service.Drive].maxSpaceBytes };
     }
 
     if (!this.hasValidSpace(price.maxSpaceBytes)) return null;
 
-    return { source: 'subscription', tier: null, maxSpaceBytes: price.maxSpaceBytes };
+    return { billingType: 'subscription', tier: null, maxSpaceBytes: price.maxSpaceBytes };
   }
 
-  private async fromLifetimes(user: User): Promise<UserTierResult | null> {
-    const purchases = await this.findLifetimePurchases(user.customerId);
+  private async fromLifetimes(user: User, invoiceId: PaidInvoice['id']): Promise<PlanToApply | null> {
+    const paidInvoices = await this.findPaidInvoices(user.customerId);
+
+    if (!paidInvoices.some(({ id }) => id === invoiceId)) {
+      throw new NotFoundError(`Paid invoice ${invoiceId} is not listed yet for user ${user.uuid}`);
+    }
+
+    const lifetimeInvoices = paidInvoices.filter(
+      ({ planType, maxSpaceBytes }) => planType === 'one_time' && this.hasValidSpace(maxSpaceBytes),
+    );
+    const purchases = await this.withoutRefundsOrDisputes(lifetimeInvoices);
+    const isPurchaseRevoked =
+      lifetimeInvoices.some(({ id }) => id === invoiceId) && !purchases.some(({ id }) => id === invoiceId);
+
+    if (isPurchaseRevoked) throw new RevokedPurchaseError(invoiceId);
+
     const userTiers = await this.tiersService.getTiersProductsByUserId(user.id).catch((error) => {
       if (error instanceof TierNotFoundError) return [];
       throw error;
@@ -77,19 +86,22 @@ export class DetermineUserTier {
     const purchasedSpaceBytes = purchases.reduce((total, { maxSpaceBytes }) => total + maxSpaceBytes, 0);
 
     return {
-      source: 'lifetime',
+      billingType: 'lifetime',
       tier: this.highestTier([storedLifetimeTier, ...purchasedTiers]),
+      // Passing FREE_PLAN_BYTES_SPACE as fallback so the user see 1GB instead of 0B if there are no space bytes defined for the purchased product/s
       maxSpaceBytes: purchasedSpaceBytes || FREE_PLAN_BYTES_SPACE,
     };
   }
 
-  private async findLifetimePurchases(customerId: User['customerId']): Promise<PaidInvoice[]> {
+  private async findPaidInvoices(customerId: User['customerId']): Promise<PaidInvoice[]> {
     const { email } = await this.stripeAdapter.getCustomer(customerId);
     const customerIds = await this.stripeAdapter.getCustomerIdsByEmail(email);
     const invoicesPerCustomer = await Promise.all(customerIds.map((id) => this.stripeAdapter.getPaidInvoices(id)));
-    const lifetimeInvoices = invoicesPerCustomer
-      .flat()
-      .filter(({ planType, maxSpaceBytes }) => planType === 'one_time' && this.hasValidSpace(maxSpaceBytes));
+
+    return invoicesPerCustomer.flat();
+  }
+
+  private async withoutRefundsOrDisputes(lifetimeInvoices: PaidInvoice[]): Promise<PaidInvoice[]> {
     const chargeStatuses = await Promise.all(
       lifetimeInvoices.map((invoice) => this.stripeAdapter.getChargeStatus(invoice)),
     );
