@@ -85,7 +85,7 @@ export async function buildDependencies(config: AppConfig): Promise<Dependencies
     throw error;
   }
 
-  const paymentService = new PaymentService(stripe, productsRepository, stripeAdapter);
+  const paymentService = new PaymentService(stripe, productsRepository, stripeAdapter, tiersRepository);
   const storageService = new StorageService(config, axios);
   const usersService = new UsersService(
     usersRepository,

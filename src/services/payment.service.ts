@@ -2,6 +2,7 @@ import Stripe from 'stripe';
 import dayjs from 'dayjs';
 
 import { ProductsRepository } from '../core/users/ProductsRepository';
+import { TiersRepository } from '../core/users/MongoDBTiersRepository';
 import { UserSubscription, UserType } from '../core/users/User';
 import { BadRequestError, NotFoundError } from '../errors/Errors';
 import {
@@ -57,7 +58,31 @@ export class PaymentService {
     private readonly provider: Stripe,
     private readonly productsRepository: ProductsRepository,
     private readonly stripeAdapter: StripeAdapter,
+    // Needs to pass the repository as tiersService already has paymentService so we would create
+    // a circular dependency... still needs a refactor both services.
+    private readonly tiersRepository: TiersRepository,
   ) {}
+
+  async getPrice(priceId: Price['id'], currency?: string): Promise<Price> {
+    const price = await this.stripeAdapter.getPriceById(priceId, currency);
+    return this.withTier(price);
+  }
+
+  async getPrices(currency: string): Promise<Price[]> {
+    const prices = await this.stripeAdapter.getPrices(currency);
+    return Promise.all(prices.map((price) => this.withTier(price)));
+  }
+
+  private async withTier(price: Price): Promise<Price> {
+    const billingType = price.interval === 'lifetime' ? 'lifetime' : 'subscription';
+    const tier = await this.tiersRepository.findByProductId({ productId: price.productId, billingType });
+
+    return Price.toDomain({
+      ...price.toJSON(),
+      tierId: tier?.id ?? null,
+      planName: tier ? (price.planName ?? null) : null,
+    });
+  }
 
   async getVatIdAndAttachTaxIdToCustomer(customerId: CustomerId, country?: string, companyVatId?: string) {
     if (!country || !companyVatId) return;

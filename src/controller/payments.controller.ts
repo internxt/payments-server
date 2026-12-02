@@ -458,7 +458,7 @@ export function paymentsController({
           return rep.status(400).send({ message: errorMessage });
         }
 
-        const prices = await stripeAdapter.getPrices(currencyValue);
+        const prices = await paymentService.getPrices(currencyValue);
 
         const mappedPrices = prices
           .filter((price) => price.type === UserType.Individual)
@@ -469,6 +469,8 @@ export function paymentsController({
             amount: price.amount,
             bytes: price.bytes,
             interval: price.commitmentPlan ? 'year' : price?.interval,
+            tierId: price.tierId,
+            planName: price.planName,
           }));
 
         return mappedPrices;

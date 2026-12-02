@@ -15,6 +15,7 @@ import {
   getPromoCode,
   getPromotionCodeResponse,
   getUser,
+  newTier,
 } from '../fixtures';
 import { BadRequestError, NotFoundError } from '../../../src/errors/Errors';
 import { createTestServices } from '../helpers/services-factory';
@@ -35,7 +36,7 @@ import {
 } from '../../../src/errors/PaymentErrors';
 
 describe('Payments Service tests', () => {
-  const { paymentService, stripe, stripeAdapter } = createTestServices();
+  const { paymentService, stripe, stripeAdapter, tiersRepository } = createTestServices();
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -1610,6 +1611,85 @@ describe('Payments Service tests', () => {
       const result = await paymentService.createEarlyCancellationCharge(subscription);
 
       expect(result).toStrictEqual({ clientSecret: 'pi_early_secret' });
+    });
+  });
+
+  describe('Prices with the plan they grant', () => {
+    test('When the price belongs to a product with a tier, then it carries that tier and its plan name', async () => {
+      const premiumPrice = getPriceEntity({ productId: 'prod_premium', interval: 'year', planName: 'premium' });
+      const premiumTier = newTier({ id: 'tier_premium', productId: 'prod_premium', billingType: 'subscription' });
+      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(premiumPrice);
+      jest.spyOn(tiersRepository, 'findByProductId').mockResolvedValue(premiumTier);
+
+      const price = await paymentService.getPrice(premiumPrice.id, 'eur');
+
+      expect(price.tierId).toBe('tier_premium');
+      expect(price.planName).toBe('premium');
+    });
+
+    test('When the price belongs to a product without a tier, then it has no tier and no plan name even if it is named', async () => {
+      const storageOnlyPrice = getPriceEntity({ productId: 'prod_storage_2tb', interval: 'year', planName: 'premium' });
+      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(storageOnlyPrice);
+      jest.spyOn(tiersRepository, 'findByProductId').mockResolvedValue(null);
+
+      const price = await paymentService.getPrice(storageOnlyPrice.id, 'eur');
+
+      expect(price.tierId).toBeNull();
+      expect(price.planName).toBeNull();
+    });
+
+    test('When the price has a tier but is not named after a plan, then it carries the tier and no plan name', async () => {
+      const unnamedPrice = getPriceEntity({ productId: 'prod_unnamed', interval: 'year' });
+      const unnamedTier = newTier({ id: 'tier_unnamed', productId: 'prod_unnamed', billingType: 'subscription' });
+      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(unnamedPrice);
+      jest.spyOn(tiersRepository, 'findByProductId').mockResolvedValue(unnamedTier);
+
+      const price = await paymentService.getPrice(unnamedPrice.id, 'eur');
+
+      expect(price.tierId).toBe('tier_unnamed');
+      expect(price.planName).toBeNull();
+    });
+
+    test('When the price is a lifetime, then the lifetime tier of its product is looked up', async () => {
+      const lifetimePrice = getPriceEntity({ productId: 'prod_ultimate', interval: 'lifetime', recurring: false });
+      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(lifetimePrice);
+      const tierLookupSpy = jest.spyOn(tiersRepository, 'findByProductId').mockResolvedValue(null);
+
+      await paymentService.getPrice(lifetimePrice.id, 'eur');
+
+      expect(tierLookupSpy).toHaveBeenCalledWith({ productId: 'prod_ultimate', billingType: 'lifetime' });
+    });
+
+    test('When the price is recurring, then the subscription tier of its product is looked up', async () => {
+      const monthlyPrice = getPriceEntity({ productId: 'prod_essential', interval: 'month' });
+      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(monthlyPrice);
+      const tierLookupSpy = jest.spyOn(tiersRepository, 'findByProductId').mockResolvedValue(null);
+
+      await paymentService.getPrice(monthlyPrice.id, 'eur');
+
+      expect(tierLookupSpy).toHaveBeenCalledWith({ productId: 'prod_essential', billingType: 'subscription' });
+    });
+
+    test('When the tiers cannot be read, then getting the price fails', async () => {
+      const premiumPrice = getPriceEntity({ productId: 'prod_premium', interval: 'year', planName: 'premium' });
+      const databaseError = new Error('Database unavailable');
+      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(premiumPrice);
+      jest.spyOn(tiersRepository, 'findByProductId').mockRejectedValue(databaseError);
+
+      await expect(paymentService.getPrice(premiumPrice.id, 'eur')).rejects.toThrow(databaseError);
+    });
+
+    test('When listing the prices, then each one carries the plan it grants', async () => {
+      const premiumPrice = getPriceEntity({ productId: 'prod_premium', interval: 'year', planName: 'premium' });
+      const storageOnlyPrice = getPriceEntity({ productId: 'prod_storage_2tb', interval: 'year', planName: 'premium' });
+      const premiumTier = newTier({ id: 'tier_premium', productId: 'prod_premium', billingType: 'subscription' });
+      jest.spyOn(stripeAdapter, 'getPrices').mockResolvedValue([premiumPrice, storageOnlyPrice]);
+      jest.spyOn(tiersRepository, 'findByProductId').mockResolvedValueOnce(premiumTier).mockResolvedValueOnce(null);
+
+      const prices = await paymentService.getPrices('eur');
+
+      expect(prices[0]).toMatchObject({ tierId: 'tier_premium', planName: 'premium' });
+      expect(prices[1]).toMatchObject({ tierId: null, planName: null });
     });
   });
 });

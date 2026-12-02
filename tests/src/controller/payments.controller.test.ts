@@ -611,6 +611,8 @@ describe('Payment controller e2e tests', () => {
         amount: mockedPriceEntity.amount,
         bytes: mockedPriceEntity.bytes,
         interval: mockedPriceEntity.interval,
+        tierId: null,
+        planName: null,
       };
 
       const getPricesSpy = jest.spyOn(StripeAdapter.prototype, 'getPrices').mockResolvedValue([mockedPriceEntity]);
@@ -631,6 +633,8 @@ describe('Payment controller e2e tests', () => {
         amount: mockedPriceEntity.amount,
         bytes: mockedPriceEntity.bytes,
         interval: mockedPriceEntity.interval,
+        tierId: null,
+        planName: null,
       };
 
       const getPricesSpy = jest.spyOn(StripeAdapter.prototype, 'getPrices').mockResolvedValue([mockedPriceEntity]);
@@ -676,6 +680,21 @@ describe('Payment controller e2e tests', () => {
 
       expect(response.statusCode).toBe(200);
       expect(body[0].interval).toBe('year');
+    });
+
+    test('When a price grants a plan, then it is returned with its tier and plan name', async () => {
+      const premiumPrice = getPriceEntity({
+        type: UserType.Individual,
+        interval: 'year',
+        tierId: 'tier_premium',
+        planName: 'premium',
+      });
+      jest.spyOn(PaymentService.prototype, 'getPrices').mockResolvedValue([premiumPrice]);
+
+      const response = await app.inject({ method: 'GET', path: '/prices' });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()[0]).toMatchObject({ tierId: 'tier_premium', planName: 'premium' });
     });
   });
 

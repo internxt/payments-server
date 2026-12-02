@@ -15,6 +15,8 @@ export interface PriceAttributes {
   type: UserType;
   minimumSeats?: number;
   maximumSeats?: number;
+  tierId?: string | null;
+  planName?: string | null;
 }
 
 export class Price implements PriceAttributes {
@@ -30,6 +32,8 @@ export class Price implements PriceAttributes {
   type: UserType;
   minimumSeats?: number;
   maximumSeats?: number;
+  tierId?: string | null;
+  planName?: string | null;
 
   private constructor(attributes: PriceAttributes) {
     this.id = attributes.id;
@@ -42,6 +46,8 @@ export class Price implements PriceAttributes {
     this.decimalAmount = attributes.decimalAmount;
     this.recurring = attributes.recurring;
     this.type = attributes.type;
+    this.tierId = attributes.tierId;
+    this.planName = attributes.planName;
     this.buildBusinessSeats(attributes.minimumSeats, attributes.maximumSeats);
   }
 
@@ -75,6 +81,8 @@ export class Price implements PriceAttributes {
       type: this.type,
       ...(this.minimumSeats !== undefined && { minimumSeats: this.minimumSeats }),
       ...(this.maximumSeats !== undefined && { maximumSeats: this.maximumSeats }),
+      ...(this.tierId !== undefined && { tierId: this.tierId }),
+      ...(this.planName !== undefined && { planName: this.planName }),
     };
   }
 

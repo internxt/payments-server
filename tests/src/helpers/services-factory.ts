@@ -86,7 +86,12 @@ export const createTestServices = (overrides: TestServiceOverrides = {}): TestSe
 
   const stripe = overrides.stripe ?? new Stripe(config.STRIPE_SECRET_KEY, { apiVersion: STRIPE_API_VERSION });
   const stripeAdapter = new StripeAdapter(stripe);
-  const paymentService = new PaymentService(stripe, repositories.productsRepository, stripeAdapter);
+  const paymentService = new PaymentService(
+    stripe,
+    repositories.productsRepository,
+    stripeAdapter,
+    repositories.tiersRepository,
+  );
   const storageService = new StorageService(config, axios);
   const usersService = new UsersService(
     repositories.usersRepository,
