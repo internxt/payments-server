@@ -120,6 +120,8 @@ export class ResolvePlanToApply {
     return Number.isSafeInteger(maxSpaceBytes) && maxSpaceBytes > 0;
   }
 
+  // TODO: improve the way we select the higher tier.
+  // TIP: maybe a level field in tier object from 1 to N
   private highestTier(tiers: (Tier | null)[]): Tier | null {
     return tiers.reduce<Tier | null>((highest, tier) => {
       if (!tier) return highest;
