@@ -2,57 +2,39 @@ import Logger from '../../Logger';
 import CacheService from '../../services/cache.service';
 import { TiersService } from '../../services/tiers.service';
 import { UsersService } from '../../services/users.service';
-import { DetermineUserTier, UserTierResult } from './DetermineUserTier';
+import { ResolvePlanToApply, PlanToApply, PlanPurchase } from './ResolvePlanToApply';
 import { Service, Tier } from './Tier';
 import { User, UserType } from './User';
 
 export class ApplyUserTier {
   constructor(
-    private readonly determineUserTier: DetermineUserTier,
+    private readonly resolvePlanToApply: ResolvePlanToApply,
     private readonly tiersService: TiersService,
     private readonly usersService: UsersService,
     private readonly cacheService: CacheService,
   ) {}
 
-  async apply(
-    user: User & { email: string },
-    userType: UserType.Individual | UserType.Business,
-    purchased: 'subscription' | 'lifetime',
-  ): Promise<UserTierResult> {
-    const entitledPlan = await this.determineUserTier.determine(user, userType, purchased);
-    const isFree = entitledPlan.source === 'free';
-    const isLifetime = entitledPlan.source === 'lifetime';
+  async apply(user: User & { email: string }, purchase: PlanPurchase): Promise<PlanToApply> {
+    const entitledPlan = await this.resolvePlanToApply.resolve(user, purchase);
+    const isLifetime = entitledPlan.billingType === 'lifetime';
 
-    const isIndividualType = userType === UserType.Individual;
-    const isBusinessType = userType === UserType.Business;
-
-    if (isBusinessType && isFree) {
-      Logger.warn(`User ${user.uuid} has no business plan to apply`);
-      return entitledPlan;
-    }
-
-    const storedTier = await this.tiersService.getUserTier(user.id, userType);
+    const storedTier = await this.tiersService.getUserTier(user.id, UserType.Individual);
     const freeTier = await this.tiersService.getTierProductsByProductsId('free');
-    const entitledTier = isFree ? null : entitledPlan.tier;
+    const entitledTier = entitledPlan.tier;
     const tierToApply = entitledTier ?? freeTier;
-    const maxSpaceBytesToApply = isFree
-      ? freeTier.featuresPerService[Service.Drive].maxSpaceBytes
-      : entitledPlan.maxSpaceBytes;
-
-    if (isIndividualType) {
-      await this.usersService.updateUser(user.customerId, { lifetime: isLifetime });
-    }
+    const maxSpaceBytesToApply = entitledPlan.maxSpaceBytes;
 
     await this.tiersService.applyDriveFeatures(user, tierToApply, maxSpaceBytesToApply);
     await this.applyVpnFeatures(user, storedTier, tierToApply);
     await this.tiersService.applyMailFeatures(user, tierToApply);
 
-    const shouldRemoveStoredTier = !entitledTier && storedTier;
+    await this.usersService.updateUser(user.customerId, { lifetime: isLifetime });
 
     if (entitledTier) {
       await this.storeTier(user.id, storedTier, entitledTier);
     }
 
+    const shouldRemoveStoredTier = !entitledTier && storedTier;
     if (shouldRemoveStoredTier) {
       await this.tiersService.deleteTierFromUser(user.id, storedTier.id);
     }
@@ -60,7 +42,7 @@ export class ApplyUserTier {
     await this.cacheService.clearUserCache(user.customerId, user.uuid);
 
     Logger.info(
-      `Applied ${entitledPlan.source} plan to user ${user.uuid}: tier ${entitledTier?.id ?? 'none'}, features of ${tierToApply.id}, ${maxSpaceBytesToApply} bytes`,
+      `Applied ${entitledPlan.billingType} plan to user ${user.uuid}: tier ${entitledTier?.id ?? 'none'}, features of ${tierToApply.id}, ${maxSpaceBytesToApply} bytes`,
     );
 
     return entitledPlan;
