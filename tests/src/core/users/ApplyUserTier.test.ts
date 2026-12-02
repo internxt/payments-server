@@ -109,6 +109,21 @@ describe('Applying the tier of a user', () => {
     expect(usersRepository.updateUser).toHaveBeenCalledWith('cus_user', { lifetime: false });
   });
 
+  test('When the purchase has no tier and the stored tier had VPN, then that VPN is removed together with the stored tier', async () => {
+    const premium = tierWith({ id: 'premium', maxSpaceBytes: 1000, vpnFeatureId: 'vpn_premium' });
+    const effects = givenUser({
+      planToApply: { billingType: 'subscription', tier: null, maxSpaceBytes: 2000 },
+      currentTier: premium,
+    });
+
+    await applyUserTier.apply(user, subscriptionPurchase);
+
+    expect(effects.storage).toHaveBeenCalledWith('user-uuid', 2000, 'drive_free');
+    expect(effects.enableVpn).not.toHaveBeenCalled();
+    expect(effects.disableVpn).toHaveBeenCalledWith('user-uuid', 'vpn_premium');
+    expect(usersTiersRepository.deleteTierFromUser).toHaveBeenCalledWith('user-id', 'premium');
+  });
+
   test('When the user moves to another plan, then the new VPN replaces the previous one and the stored tier is replaced', async () => {
     const essential = tierWith({ id: 'essential', maxSpaceBytes: 500, vpnFeatureId: 'vpn_essential' });
     const premium = tierWith({ id: 'premium', maxSpaceBytes: 1000, vpnFeatureId: 'vpn_premium' });
