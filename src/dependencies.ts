@@ -9,7 +9,7 @@ import { MongoDBUsersCouponsRepository } from './core/coupons/MongoDBUsersCoupon
 import { DynamicConfigKey } from './core/infra/DynamicConfigRepository';
 import { MongoDBDynamicConfigRepository } from './core/infra/MongoDBDynamicConfigRepository';
 import { DetermineLifetimeConditions } from './core/users/DetermineLifetimeConditions';
-import { DetermineUserTier } from './core/users/DetermineUserTier';
+import { ResolvePlanToApply } from './core/users/ResolvePlanToApply';
 import { MongoDBDisplayBillingRepository } from './core/users/MongoDBDisplayBillingRepository';
 import { MongoDBLicenseCodesRepository } from './core/users/MongoDBLicenseCodesRepository';
 import { MongoDBProductsRepository } from './core/users/MongoDBProductsRepository';
@@ -54,7 +54,7 @@ export interface Dependencies {
   preCreatedUserService: PreCreatedUserService;
   confirmationTokenService: ConfirmationTokenService;
   determineLifetimeConditions: DetermineLifetimeConditions;
-  determineUserTier: DetermineUserTier;
+  determineUserTier: ResolvePlanToApply;
   invoiceCompletedHandler: InvoiceCompletedHandler;
   klaviyoTrackingService: KlaviyoTrackingService;
   routeGuards: RouteGuards;
@@ -128,7 +128,7 @@ export async function buildDependencies(config: AppConfig): Promise<Dependencies
   const klaviyoTrackingService = new KlaviyoTrackingService(config);
 
   const determineLifetimeConditions = new DetermineLifetimeConditions(paymentService, tiersService, stripeAdapter);
-  const determineUserTier = new DetermineUserTier(paymentService, tiersService, stripeAdapter);
+  const determineUserTier = new ResolvePlanToApply(paymentService, tiersService, stripeAdapter);
   const objectStorageWebhookHandler = new ObjectStorageWebhookHandler(objectStorageService, paymentService);
   const invoiceCompletedHandler = new InvoiceCompletedHandler({
     determineLifetimeConditions,
