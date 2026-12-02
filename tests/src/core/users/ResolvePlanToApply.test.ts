@@ -1,12 +1,14 @@
 import Stripe from 'stripe';
 import { getCreatedSubscription, getCustomer, getInvoice, getPrice, getUser, newTier } from '../../fixtures';
 import { Service, Tier } from '../../../../src/core/users/Tier';
-import { UserType } from '../../../../src/core/users/User';
 import { createTestServices } from '../../helpers/services-factory';
+import { PlanPurchase } from '../../../../src/core/users/ResolvePlanToApply';
 import { FREE_PLAN_BYTES_SPACE } from '../../../../src/constants';
+import { BadRequestError, NotFoundError } from '../../../../src/errors/Errors';
+import { RevokedPurchaseError } from '../../../../src/errors/PaymentErrors';
 
-describe('Determining the tier of a user', () => {
-  const { stripe, determineUserTier, tiersRepository, usersTiersRepository, productsRepository } = createTestServices();
+describe('Resolving the plan to apply to a user', () => {
+  const { stripe, resolvePlanToApply, tiersRepository, usersTiersRepository } = createTestServices();
 
   const customer = getCustomer({ id: 'cus_main', email: 'user@internxt.com' });
   const user = getUser({ id: 'user-id', customerId: 'cus_main' });
@@ -35,6 +37,7 @@ describe('Determining the tier of a user', () => {
 
   const paidByCard = (price: Stripe.Price, paymentIntentId: string) =>
     getInvoice({
+      id: `in_${paymentIntentId}`,
       status: 'paid',
       lines: { data: [{ pricing: { price_details: { price: price.id, product: price.product as string } } }] },
       payments: { data: [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: paymentIntentId } }] },
@@ -42,10 +45,15 @@ describe('Determining the tier of a user', () => {
 
   const paidOutsideStripe = (price: Stripe.Price) =>
     getInvoice({
+      id: `in_${price.id}`,
       status: 'paid',
       lines: { data: [{ pricing: { price_details: { price: price.id, product: price.product as string } } }] },
       payments: { data: [] },
     });
+
+  const subscriptionPurchase: PlanPurchase = { billingType: 'subscription', invoiceId: 'in_subscription' };
+
+  const lifetimePurchase = (invoiceId: string): PlanPurchase => ({ billingType: 'lifetime', invoiceId });
 
   const activeSubscription = (price: Stripe.Price, productType?: string) =>
     getCreatedSubscription({
@@ -117,13 +125,33 @@ describe('Determining the tier of a user', () => {
   });
 
   describe('Individual users', () => {
-    test('When the user has never bought anything, then they are free', async () => {
+    test('When a subscription is bought but the user has no active subscription, then it fails', async () => {
       mockStripe({});
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual, 'subscription');
+      await expect(resolvePlanToApply.resolve(user, subscriptionPurchase)).rejects.toThrow(BadRequestError);
+    });
 
-      expect(result).toStrictEqual({ source: 'free' });
+    test('When the paid lifetime invoice is not listed by Stripe yet, then it fails so the retry can apply it', async () => {
+      mockStripe({});
+      mockTiers({});
+
+      await expect(resolvePlanToApply.resolve(user, lifetimePurchase('in_pi_not_listed'))).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+
+    test('When the paid lifetime has no storage set and the user has no stored lifetime tier, then it fails because there is nothing to apply', async () => {
+      const priceWithoutStorage = lifetimePrice('prod_without_storage', '');
+      mockStripe({
+        invoicesByCustomer: { cus_main: [paidByCard(priceWithoutStorage, 'pi_without_storage')] },
+        prices: [priceWithoutStorage],
+      });
+      mockTiers({});
+
+      await expect(resolvePlanToApply.resolve(user, lifetimePurchase('in_pi_without_storage'))).rejects.toThrow(
+        BadRequestError,
+      );
     });
 
     test('When the user has an active subscription whose product has a tier, then they get that tier and its storage', async () => {
@@ -132,10 +160,10 @@ describe('Determining the tier of a user', () => {
       mockStripe({ prices: [essentialPrice], subscriptions: [activeSubscription(essentialPrice)] });
       mockTiers({ tiers: [essentialTier] });
 
-      const result = await determineUserTier.determine(user, UserType.Individual, 'subscription');
+      const result = await resolvePlanToApply.resolve(user, subscriptionPurchase);
 
       expect(result).toStrictEqual({
-        source: 'subscription',
+        billingType: 'subscription',
         tier: essentialTier,
         maxSpaceBytes: 200,
       });
@@ -146,12 +174,12 @@ describe('Determining the tier of a user', () => {
       mockStripe({ prices: [tierlessPrice], subscriptions: [activeSubscription(tierlessPrice)] });
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual, 'subscription');
+      const result = await resolvePlanToApply.resolve(user, subscriptionPurchase);
 
-      expect(result).toStrictEqual({ source: 'subscription', tier: null, maxSpaceBytes: 500 });
+      expect(result).toStrictEqual({ billingType: 'subscription', tier: null, maxSpaceBytes: 500 });
     });
 
-    test('When the price of a subscription without a tier has no storage set, then the subscription grants nothing and the user is free', async () => {
+    test('When the price of a subscription without a tier has no storage set, then it fails because there is nothing to apply', async () => {
       const priceWithoutStorage = getPrice({
         id: 'price_without_storage',
         product: { id: 'prod_without_storage' } as Stripe.Product,
@@ -161,12 +189,10 @@ describe('Determining the tier of a user', () => {
       mockStripe({ prices: [priceWithoutStorage], subscriptions: [activeSubscription(priceWithoutStorage)] });
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual, 'subscription');
-
-      expect(result).toStrictEqual({ source: 'free' });
+      await expect(resolvePlanToApply.resolve(user, subscriptionPurchase)).rejects.toThrow(BadRequestError);
     });
 
-    test('When the price of the subscription is only sold in dollars, then the tier is still determined', async () => {
+    test('When the price of the subscription is only sold in dollars, then the plan is still resolved', async () => {
       const dollarPrice = getPrice({
         ...subscriptionPrice('prod_dollar', '700'),
         currency: 'usd',
@@ -175,9 +201,9 @@ describe('Determining the tier of a user', () => {
       mockStripe({ prices: [dollarPrice], subscriptions: [activeSubscription(dollarPrice)] });
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual, 'subscription');
+      const result = await resolvePlanToApply.resolve(user, subscriptionPurchase);
 
-      expect(result).toStrictEqual({ source: 'subscription', tier: null, maxSpaceBytes: 700 });
+      expect(result).toStrictEqual({ billingType: 'subscription', tier: null, maxSpaceBytes: 700 });
     });
 
     test('When the user has bought one lifetime with a tier, then they get that tier and the storage of the purchase', async () => {
@@ -189,10 +215,10 @@ describe('Determining the tier of a user', () => {
       });
       mockTiers({ tiers: [premiumTier] });
 
-      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
+      const result = await resolvePlanToApply.resolve(user, lifetimePurchase('in_pi_premium'));
 
       expect(result).toStrictEqual({
-        source: 'lifetime',
+        billingType: 'lifetime',
         tier: premiumTier,
         maxSpaceBytes: 1000,
       });
@@ -214,10 +240,10 @@ describe('Determining the tier of a user', () => {
       });
       mockTiers({ tiers: [premiumTier, ultimateTier] });
 
-      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
+      const result = await resolvePlanToApply.resolve(user, lifetimePurchase('in_pi_ultimate'));
 
       expect(result).toStrictEqual({
-        source: 'lifetime',
+        billingType: 'lifetime',
         tier: ultimateTier,
         maxSpaceBytes: 6000,
       });
@@ -232,9 +258,9 @@ describe('Determining the tier of a user', () => {
       });
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
+      const result = await resolvePlanToApply.resolve(user, lifetimePurchase('in_pi_b'));
 
-      expect(result).toStrictEqual({ source: 'lifetime', tier: null, maxSpaceBytes: 3000 });
+      expect(result).toStrictEqual({ billingType: 'lifetime', tier: null, maxSpaceBytes: 3000 });
     });
 
     test('When a lifetime is bought by a user with an active subscription, then the lifetime wins', async () => {
@@ -249,10 +275,10 @@ describe('Determining the tier of a user', () => {
       });
       mockTiers({ tiers: [premiumTier, essentialTier] });
 
-      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
+      const result = await resolvePlanToApply.resolve(user, lifetimePurchase('in_pi_premium'));
 
       expect(result).toStrictEqual({
-        source: 'lifetime',
+        billingType: 'lifetime',
         tier: premiumTier,
         maxSpaceBytes: 1000,
       });
@@ -270,16 +296,16 @@ describe('Determining the tier of a user', () => {
       });
       mockTiers({ tiers: [premiumTier, ultimateTier] });
 
-      const result = await determineUserTier.determine(user, UserType.Individual, 'subscription');
+      const result = await resolvePlanToApply.resolve(user, subscriptionPurchase);
 
       expect(result).toStrictEqual({
-        source: 'subscription',
+        billingType: 'subscription',
         tier: ultimateTier,
         maxSpaceBytes: 5000,
       });
     });
 
-    test('When a subscription is bought but it is no longer active, then the lifetimes the user owns are applied', async () => {
+    test('When a subscription is bought but it is no longer active, then it fails even if the user owns lifetimes', async () => {
       const premiumPrice = lifetimePrice('prod_premium', '1000');
       const premiumTier = tierWithSpace('prod_premium', 'lifetime', 1000);
       mockStripe({
@@ -288,13 +314,7 @@ describe('Determining the tier of a user', () => {
       });
       mockTiers({ tiers: [premiumTier] });
 
-      const result = await determineUserTier.determine(user, UserType.Individual, 'subscription');
-
-      expect(result).toStrictEqual({
-        source: 'lifetime',
-        tier: premiumTier,
-        maxSpaceBytes: 1000,
-      });
+      await expect(resolvePlanToApply.resolve(user, subscriptionPurchase)).rejects.toThrow(BadRequestError);
     });
 
     test('When one of the lifetimes was fully refunded and another was disputed, then neither of them counts', async () => {
@@ -317,9 +337,26 @@ describe('Determining the tier of a user', () => {
       });
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
+      const result = await resolvePlanToApply.resolve(user, lifetimePurchase('in_pi_kept'));
 
-      expect(result).toStrictEqual({ source: 'lifetime', tier: null, maxSpaceBytes: 1000 });
+      expect(result).toStrictEqual({ billingType: 'lifetime', tier: null, maxSpaceBytes: 1000 });
+    });
+
+    test('When the paid lifetime was refunded before being processed, then it fails as a revoked purchase even if the user owns other lifetimes', async () => {
+      const keptPrice = lifetimePrice('prod_kept', '1000');
+      const refundedPrice = lifetimePrice('prod_refunded', '2000');
+      mockStripe({
+        invoicesByCustomer: {
+          cus_main: [paidByCard(keptPrice, 'pi_kept'), paidByCard(refundedPrice, 'pi_refunded')],
+        },
+        prices: [keptPrice, refundedPrice],
+        charges: [{ id: 'ch_of_pi_refunded', refunded: true, disputed: false }],
+      });
+      mockTiers({});
+
+      await expect(resolvePlanToApply.resolve(user, lifetimePurchase('in_pi_refunded'))).rejects.toThrow(
+        RevokedPurchaseError,
+      );
     });
 
     test('When a lifetime was paid outside Stripe, like a license code, then it counts', async () => {
@@ -327,19 +364,27 @@ describe('Determining the tier of a user', () => {
       mockStripe({ invoicesByCustomer: { cus_main: [paidOutsideStripe(licensePrice)] }, prices: [licensePrice] });
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
+      const result = await resolvePlanToApply.resolve(user, lifetimePurchase('in_price_prod_license'));
 
-      expect(result).toStrictEqual({ source: 'lifetime', tier: null, maxSpaceBytes: 3000 });
+      expect(result).toStrictEqual({ billingType: 'lifetime', tier: null, maxSpaceBytes: 3000 });
     });
 
-    test('When support granted a lifetime tier with no purchase behind it, then the user keeps that tier with the free plan storage', async () => {
+    test('When the paid lifetime has no storage set but support granted a lifetime tier, then the user keeps that tier with the free plan storage', async () => {
       const grantedTier = tierWithSpace('prod_granted', 'lifetime', 5000);
-      mockStripe({});
+      const priceWithoutStorage = lifetimePrice('prod_without_storage', '');
+      mockStripe({
+        invoicesByCustomer: { cus_main: [paidByCard(priceWithoutStorage, 'pi_without_storage')] },
+        prices: [priceWithoutStorage],
+      });
       mockTiers({ storedTiers: [grantedTier] });
 
-      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
+      const result = await resolvePlanToApply.resolve(user, lifetimePurchase('in_pi_without_storage'));
 
-      expect(result).toStrictEqual({ source: 'lifetime', tier: grantedTier, maxSpaceBytes: FREE_PLAN_BYTES_SPACE });
+      expect(result).toStrictEqual({
+        billingType: 'lifetime',
+        tier: grantedTier,
+        maxSpaceBytes: FREE_PLAN_BYTES_SPACE,
+      });
     });
 
     test('When the user has more invoices than Stripe returns in one page, then the lifetimes in later pages also count', async () => {
@@ -354,12 +399,12 @@ describe('Determining the tier of a user', () => {
       });
       mockTiers({});
 
-      const result = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
+      const result = await resolvePlanToApply.resolve(user, lifetimePurchase('in_pi_later_page'));
 
-      expect(result).toStrictEqual({ source: 'lifetime', tier: null, maxSpaceBytes: 3000 });
+      expect(result).toStrictEqual({ billingType: 'lifetime', tier: null, maxSpaceBytes: 3000 });
     });
 
-    test('When the tier is determined twice for a subscriber with a lifetime, then both results are the same and no subscription is cancelled', async () => {
+    test('When the plan is resolved twice for a subscriber with a lifetime, then both results are the same and no subscription is cancelled', async () => {
       const premiumPrice = lifetimePrice('prod_premium', '1000');
       const premiumTier = tierWithSpace('prod_premium', 'lifetime', 1000);
       const essentialPrice = subscriptionPrice('prod_essential', '500');
@@ -371,48 +416,11 @@ describe('Determining the tier of a user', () => {
       mockTiers({ tiers: [premiumTier] });
       const cancelSpy = jest.spyOn(stripe.subscriptions, 'cancel');
 
-      const firstResult = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
-      const secondResult = await determineUserTier.determine(user, UserType.Individual, 'lifetime');
+      const firstResult = await resolvePlanToApply.resolve(user, lifetimePurchase('in_pi_premium'));
+      const secondResult = await resolvePlanToApply.resolve(user, lifetimePurchase('in_pi_premium'));
 
       expect(secondResult).toStrictEqual(firstResult);
       expect(cancelSpy).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('Business users', () => {
-    test('When the user has an active business subscription, then they get its tier and storage, even if they also own lifetimes', async () => {
-      const businessPrice = subscriptionPrice('prod_business', '9000', { type: 'business' });
-      const businessTier = tierWithSpace('prod_business', 'subscription', 9000);
-      const premiumPrice = lifetimePrice('prod_premium', '1000');
-      mockStripe({
-        invoicesByCustomer: { cus_main: [paidByCard(premiumPrice, 'pi_premium')] },
-        prices: [businessPrice, premiumPrice],
-        subscriptions: [activeSubscription(businessPrice, 'business')],
-      });
-      mockTiers({ tiers: [businessTier] });
-      jest.spyOn(productsRepository, 'findByType').mockResolvedValue([{ paymentGatewayId: 'prod_business' }] as any);
-
-      const result = await determineUserTier.determine(user, UserType.Business, 'subscription');
-
-      expect(result).toStrictEqual({
-        source: 'subscription',
-        tier: businessTier,
-        maxSpaceBytes: 9000,
-      });
-    });
-
-    test('When the user has no active business subscription, then they are free for business, even if they own lifetimes', async () => {
-      const premiumPrice = lifetimePrice('prod_premium', '1000');
-      mockStripe({
-        invoicesByCustomer: { cus_main: [paidByCard(premiumPrice, 'pi_premium')] },
-        prices: [premiumPrice],
-      });
-      mockTiers({});
-      jest.spyOn(productsRepository, 'findByType').mockResolvedValue([]);
-
-      const result = await determineUserTier.determine(user, UserType.Business, 'subscription');
-
-      expect(result).toStrictEqual({ source: 'free' });
     });
   });
 });
