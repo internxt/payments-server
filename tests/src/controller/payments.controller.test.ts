@@ -10,7 +10,6 @@ import {
   getUser,
   getValidAuthToken,
   getValidUserToken,
-  newTier,
   voidPromise,
 } from '../fixtures';
 import { closeServerAndDatabase, initializeServerAndDatabase } from '../utils/initializeServer';
@@ -18,7 +17,6 @@ import { PaymentService } from '../../../src/services/payment.service';
 import { CustomerNotFoundError } from '../../../src/errors/PaymentErrors';
 import { loadConfig } from '../../../src/config';
 import { assertUser } from '../../../src/utils/assertUser';
-import { TierNotFoundError, TiersService } from '../../../src/services/tiers.service';
 import CacheService from '../../../src/services/cache.service';
 import Stripe from 'stripe';
 import { LicenseCodesService } from '../../../src/services/licenseCodes.service';
@@ -26,6 +24,7 @@ import { StripeAdapter } from '../../../src/infrastructure/adapters/stripe.adapt
 import { Customer } from '../../../src/infrastructure/domain/entities/customer';
 import { UserType } from '../../../src/core/users/User';
 import { getPriceEntity, getSubscriptionEntity } from '../entity.fixtures';
+import { UsersService } from '../../../src/services/users.service';
 
 const config = loadConfig();
 
@@ -75,77 +74,42 @@ describe('Payment controller e2e tests', () => {
     });
   });
 
-  describe('Get the user subscription', () => {
-    describe('The user has a lifetime', () => {
-      it('When the user has a Tier, then the type of subscription is lifetime and the product ID of the tier is returned', async () => {
-        const mockedUser = getUser({ lifetime: true });
-        const mockedToken = getValidAuthToken(mockedUser.uuid);
-        const mockedTier = newTier({ billingType: 'lifetime' });
-        (assertUser as jest.Mock).mockResolvedValue(mockedUser);
-        jest.spyOn(CacheService.prototype, 'getSubscription').mockResolvedValue(null);
-        jest.spyOn(TiersService.prototype, 'getTiersProductsByUserId').mockResolvedValue([mockedTier]);
+  describe('Get the user plan', () => {
+    test('When the user asks for their plan, then the plan they have is returned', async () => {
+      const mockedUser = getUser({ lifetime: true });
+      const mockedToken = getValidAuthToken(mockedUser.uuid);
+      (assertUser as jest.Mock).mockResolvedValue(mockedUser);
+      jest.spyOn(CacheService.prototype, 'getSubscription').mockResolvedValue(null);
+      jest.spyOn(UsersService.prototype, 'hasRedeemedCancellationTrial').mockResolvedValue(false);
+      jest
+        .spyOn(PaymentService.prototype, 'getUserPlan')
+        .mockResolvedValue({ type: 'lifetime', productId: 'prod_ultimate', tierId: 'tier_ultimate' });
 
-        const response = await app.inject({
-          method: 'GET',
-          path: '/subscriptions',
-          headers: {
-            authorization: `Bearer ${mockedToken}`,
-          },
-        });
-
-        const responseBody = response.json();
-
-        expect(response.statusCode).toBe(200);
-        expect(responseBody).toStrictEqual({
-          type: 'lifetime',
-          productId: mockedTier.productId,
-        });
+      const response = await app.inject({
+        method: 'GET',
+        path: '/subscriptions',
+        headers: { authorization: `Bearer ${mockedToken}` },
       });
 
-      it('When the user does not have a Tier, then the type of subscription is lifetime and the product Id is not returned', async () => {
-        const tierNotFoundError = new TierNotFoundError('Tier not found');
-        const mockedUser = getUser({ lifetime: true });
-        const mockedToken = getValidAuthToken(mockedUser.uuid);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toStrictEqual({ type: 'lifetime', productId: 'prod_ultimate', tierId: 'tier_ultimate' });
+    });
 
-        (assertUser as jest.Mock).mockResolvedValue(mockedUser);
-        jest.spyOn(CacheService.prototype, 'getSubscription').mockResolvedValue(null);
-        jest.spyOn(TiersService.prototype, 'getTiersProductsByUserId').mockRejectedValue(tierNotFoundError);
+    test('When the plan of the user cannot be read, then an error is returned', async () => {
+      const mockedUser = getUser({ lifetime: true });
+      const mockedToken = getValidAuthToken(mockedUser.uuid);
+      (assertUser as jest.Mock).mockResolvedValue(mockedUser);
+      jest.spyOn(CacheService.prototype, 'getSubscription').mockResolvedValue(null);
+      jest.spyOn(UsersService.prototype, 'hasRedeemedCancellationTrial').mockResolvedValue(false);
+      jest.spyOn(PaymentService.prototype, 'getUserPlan').mockRejectedValue(new Error('Database unavailable'));
 
-        const response = await app.inject({
-          method: 'GET',
-          path: '/subscriptions',
-          headers: {
-            authorization: `Bearer ${mockedToken}`,
-          },
-        });
-
-        const responseBody = response.json();
-
-        expect(response.statusCode).toBe(200);
-        expect(responseBody).toStrictEqual({
-          type: 'lifetime',
-        });
+      const response = await app.inject({
+        method: 'GET',
+        path: '/subscriptions',
+        headers: { authorization: `Bearer ${mockedToken}` },
       });
 
-      it('When an unexpected error occurs, then an error indicating so is thrown', async () => {
-        const unexpectedError = new Error('Unexpected Error');
-        const mockedUser = getUser({ lifetime: true });
-        const mockedToken = getValidAuthToken(mockedUser.uuid);
-
-        (assertUser as jest.Mock).mockResolvedValue(mockedUser);
-        jest.spyOn(CacheService.prototype, 'getSubscription').mockResolvedValue(null);
-        jest.spyOn(TiersService.prototype, 'getTiersProductsByUserId').mockRejectedValue(unexpectedError);
-
-        const response = await app.inject({
-          method: 'GET',
-          path: '/subscriptions',
-          headers: {
-            authorization: `Bearer ${mockedToken}`,
-          },
-        });
-
-        expect(response.statusCode).toBe(500);
-      });
+      expect(response.statusCode).toBe(500);
     });
   });
 

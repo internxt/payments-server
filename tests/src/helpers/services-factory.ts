@@ -91,6 +91,7 @@ export const createTestServices = (overrides: TestServiceOverrides = {}): TestSe
     repositories.productsRepository,
     stripeAdapter,
     repositories.tiersRepository,
+    repositories.usersTiersRepository,
   );
   const storageService = new StorageService(config, axios);
   const usersService = new UsersService(

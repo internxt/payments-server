@@ -3,7 +3,9 @@ import dayjs from 'dayjs';
 
 import { ProductsRepository } from '../core/users/ProductsRepository';
 import { TiersRepository } from '../core/users/MongoDBTiersRepository';
-import { UserSubscription, UserType } from '../core/users/User';
+import { UsersTiersRepository } from '../core/users/MongoDBUsersTiersRepository';
+import { Tier } from '../core/users/Tier';
+import { User, UserSubscription, UserType } from '../core/users/User';
 import { BadRequestError, NotFoundError } from '../errors/Errors';
 import {
   NotFoundSubscriptionError,
@@ -61,6 +63,7 @@ export class PaymentService {
     // Needs to pass the repository as tiersService already has paymentService so we would create
     // a circular dependency... still needs a refactor both services.
     private readonly tiersRepository: TiersRepository,
+    private readonly usersTiersRepository: UsersTiersRepository,
   ) {}
 
   async getPrice(priceId: Price['id'], currency?: string): Promise<Price> {
@@ -865,6 +868,37 @@ export class PaymentService {
     return (
       (customer.invoice_settings.default_payment_method as PaymentMethod) ?? (customer.default_source as CustomerSource)
     );
+  }
+
+  async getUserPlan(user: User, userType: UserType, hasRedeemedCancellationTrial?: boolean): Promise<UserSubscription> {
+    const isIndividual = userType === UserType.Individual;
+
+    if (user.lifetime && isIndividual) {
+      const userTiers = await this.getUserTiers(user.id);
+      const lifetimeTier = userTiers.find((tier) => tier.billingType === 'lifetime');
+
+      return { type: 'lifetime', productId: lifetimeTier?.productId, tierId: lifetimeTier?.id ?? null };
+    }
+
+    const subscription = await this.getUserSubscription(user.customerId, userType, hasRedeemedCancellationTrial);
+
+    if (subscription.type !== 'subscription' || !isIndividual) {
+      return subscription;
+    }
+
+    const userTiers = await this.getUserTiers(user.id);
+    const subscribedProductTier = userTiers.find(
+      (tier) => tier.billingType === 'subscription' && tier.productId === subscription.productId,
+    );
+
+    return { ...subscription, tierId: subscribedProductTier?.id ?? null };
+  }
+
+  private async getUserTiers(userId: User['id']): Promise<Tier[]> {
+    const userTiers = await this.usersTiersRepository.findTierIdByUserId(userId);
+    const tiers = await Promise.all(userTiers.map(({ tierId }) => this.tiersRepository.findByTierId(tierId)));
+
+    return tiers.filter((tier): tier is Tier => tier !== null);
   }
 
   async getUserSubscription(

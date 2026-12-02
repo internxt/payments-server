@@ -23,7 +23,7 @@ export enum UserType {
 
 export type UserSubscription =
   | { type: 'free' }
-  | { type: 'lifetime'; productId?: string }
+  | { type: 'lifetime'; productId?: string; tierId?: string | null }
   | {
       type: 'subscription';
       subscriptionId: string;
@@ -34,6 +34,7 @@ export type UserSubscription =
       nextPayment: number;
       priceId: string;
       productId?: string;
+      tierId?: string | null;
       userType?: UserType;
       plan: PlanSubscription;
     };

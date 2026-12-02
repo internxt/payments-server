@@ -14,6 +14,7 @@ import {
   getProduct,
   getPromoCode,
   getPromotionCodeResponse,
+  getSubscription,
   getUser,
   newTier,
 } from '../fixtures';
@@ -36,7 +37,7 @@ import {
 } from '../../../src/errors/PaymentErrors';
 
 describe('Payments Service tests', () => {
-  const { paymentService, stripe, stripeAdapter, tiersRepository } = createTestServices();
+  const { paymentService, stripe, stripeAdapter, tiersRepository, usersTiersRepository } = createTestServices();
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -1690,6 +1691,132 @@ describe('Payments Service tests', () => {
 
       expect(prices[0]).toMatchObject({ tierId: 'tier_premium', planName: 'premium' });
       expect(prices[1]).toMatchObject({ tierId: null, planName: null });
+    });
+  });
+
+  describe('Plan of the user', () => {
+    test('When a lifetime user has a lifetime tier, then the plan is that lifetime with its product and tier', async () => {
+      const lifetimeUser = getUser({ lifetime: true });
+      const ultimateLifetimeTier = newTier({
+        id: 'tier_ultimate',
+        productId: 'prod_ultimate',
+        billingType: 'lifetime',
+      });
+      jest
+        .spyOn(usersTiersRepository, 'findTierIdByUserId')
+        .mockResolvedValue([{ id: 'user_tier', userId: lifetimeUser.id, tierId: 'tier_ultimate' }]);
+      jest.spyOn(tiersRepository, 'findByTierId').mockResolvedValue(ultimateLifetimeTier);
+
+      const plan = await paymentService.getUserPlan(lifetimeUser, UserType.Individual);
+
+      expect(plan).toStrictEqual({ type: 'lifetime', productId: 'prod_ultimate', tierId: 'tier_ultimate' });
+    });
+
+    test('When a lifetime user has no tier, then the plan is a lifetime without product or tier', async () => {
+      const lifetimeUser = getUser({ lifetime: true });
+      jest.spyOn(usersTiersRepository, 'findTierIdByUserId').mockResolvedValue([]);
+
+      const plan = await paymentService.getUserPlan(lifetimeUser, UserType.Individual);
+
+      expect(plan).toStrictEqual({ type: 'lifetime', productId: undefined, tierId: null });
+    });
+
+    test('When a lifetime user only has a subscription tier, then the plan is a lifetime without product or tier', async () => {
+      const lifetimeUser = getUser({ lifetime: true });
+      const essentialTier = newTier({ id: 'tier_essential', productId: 'prod_essential', billingType: 'subscription' });
+      jest
+        .spyOn(usersTiersRepository, 'findTierIdByUserId')
+        .mockResolvedValue([{ id: 'user_tier', userId: lifetimeUser.id, tierId: 'tier_essential' }]);
+      jest.spyOn(tiersRepository, 'findByTierId').mockResolvedValue(essentialTier);
+
+      const plan = await paymentService.getUserPlan(lifetimeUser, UserType.Individual);
+
+      expect(plan).toStrictEqual({ type: 'lifetime', productId: undefined, tierId: null });
+    });
+
+    test('When a subscriber has the tier of the subscribed product, then the plan includes that tier', async () => {
+      const subscriber = getUser({ lifetime: false });
+      const premiumSubscription = getSubscription({ type: 'subscription', productId: 'prod_premium' });
+      const premiumTier = newTier({ id: 'tier_premium', productId: 'prod_premium', billingType: 'subscription' });
+      jest.spyOn(paymentService, 'getUserSubscription').mockResolvedValue(premiumSubscription);
+      jest
+        .spyOn(usersTiersRepository, 'findTierIdByUserId')
+        .mockResolvedValue([{ id: 'user_tier', userId: subscriber.id, tierId: 'tier_premium' }]);
+      jest.spyOn(tiersRepository, 'findByTierId').mockResolvedValue(premiumTier);
+
+      const plan = await paymentService.getUserPlan(subscriber, UserType.Individual);
+
+      expect(plan).toStrictEqual({ ...premiumSubscription, tierId: 'tier_premium' });
+    });
+
+    test('When a subscriber only has the tier of another product, then the plan has no tier', async () => {
+      const subscriber = getUser({ lifetime: false });
+      const storageOnlySubscription = getSubscription({ type: 'subscription', productId: 'prod_storage_2tb' });
+      const premiumTier = newTier({ id: 'tier_premium', productId: 'prod_premium', billingType: 'subscription' });
+      jest.spyOn(paymentService, 'getUserSubscription').mockResolvedValue(storageOnlySubscription);
+      jest
+        .spyOn(usersTiersRepository, 'findTierIdByUserId')
+        .mockResolvedValue([{ id: 'user_tier', userId: subscriber.id, tierId: 'tier_premium' }]);
+      jest.spyOn(tiersRepository, 'findByTierId').mockResolvedValue(premiumTier);
+
+      const plan = await paymentService.getUserPlan(subscriber, UserType.Individual);
+
+      expect(plan).toStrictEqual({ ...storageOnlySubscription, tierId: null });
+    });
+
+    test('When a subscriber has several tiers, then the plan includes the tier of the subscribed product', async () => {
+      const subscriber = getUser({ lifetime: false });
+      const premiumSubscription = getSubscription({ type: 'subscription', productId: 'prod_premium' });
+      const otherTier = newTier({ id: 'tier_other', productId: 'prod_other', billingType: 'subscription' });
+      const premiumTier = newTier({ id: 'tier_premium', productId: 'prod_premium', billingType: 'subscription' });
+      jest.spyOn(paymentService, 'getUserSubscription').mockResolvedValue(premiumSubscription);
+      jest.spyOn(usersTiersRepository, 'findTierIdByUserId').mockResolvedValue([
+        { id: 'user_tier_other', userId: subscriber.id, tierId: 'tier_other' },
+        { id: 'user_tier_premium', userId: subscriber.id, tierId: 'tier_premium' },
+      ]);
+      jest.spyOn(tiersRepository, 'findByTierId').mockResolvedValueOnce(otherTier).mockResolvedValueOnce(premiumTier);
+
+      const plan = await paymentService.getUserPlan(subscriber, UserType.Individual);
+
+      expect(plan).toStrictEqual({ ...premiumSubscription, tierId: 'tier_premium' });
+    });
+
+    test('When a subscriber has no tier, then the plan has no tier', async () => {
+      const subscriber = getUser({ lifetime: false });
+      const premiumSubscription = getSubscription({ type: 'subscription', productId: 'prod_premium' });
+      jest.spyOn(paymentService, 'getUserSubscription').mockResolvedValue(premiumSubscription);
+      jest.spyOn(usersTiersRepository, 'findTierIdByUserId').mockResolvedValue([]);
+
+      const plan = await paymentService.getUserPlan(subscriber, UserType.Individual);
+
+      expect(plan).toStrictEqual({ ...premiumSubscription, tierId: null });
+    });
+
+    test('When the user has no paid plan, then the plan is free', async () => {
+      const freeUser = getUser({ lifetime: false });
+      jest.spyOn(paymentService, 'getUserSubscription').mockResolvedValue({ type: 'free' });
+
+      const plan = await paymentService.getUserPlan(freeUser, UserType.Individual);
+
+      expect(plan).toStrictEqual({ type: 'free' });
+    });
+
+    test('When the plan asked for is a business one, then it is returned without a tier', async () => {
+      const businessOwner = getUser({ lifetime: false });
+      const businessSubscription = getSubscription({ type: 'subscription', userType: UserType.Business });
+      jest.spyOn(paymentService, 'getUserSubscription').mockResolvedValue(businessSubscription);
+
+      const plan = await paymentService.getUserPlan(businessOwner, UserType.Business);
+
+      expect(plan).toStrictEqual(businessSubscription);
+    });
+
+    test('When the tiers of the user cannot be read, then getting the plan fails', async () => {
+      const lifetimeUser = getUser({ lifetime: true });
+      const databaseError = new Error('Database unavailable');
+      jest.spyOn(usersTiersRepository, 'findTierIdByUserId').mockRejectedValue(databaseError);
+
+      await expect(paymentService.getUserPlan(lifetimeUser, UserType.Individual)).rejects.toThrow(databaseError);
     });
   });
 });
