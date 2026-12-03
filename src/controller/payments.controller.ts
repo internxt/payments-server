@@ -10,7 +10,6 @@ import {
 import { User, UserSubscription, UserType } from '../core/users/User';
 import { LicenseCodeAlreadyAppliedError } from '../services/licenseCodes.service';
 import { assertUser } from '../utils/assertUser';
-import { TierNotFoundError } from '../services/tiers.service';
 import { VERIFICATION_CHARGE } from '../constants';
 import { setupAuth } from '../plugins/auth';
 import { InvalidLicenseCodeError } from '../errors/LicenseCodeErrors';
@@ -27,7 +26,6 @@ export function paymentsController({
   config,
   cacheService,
   licenseCodesService,
-  tiersService,
   routeGuards: { verifyUserTokenHook },
 }: Pick<
   Dependencies,
@@ -37,7 +35,6 @@ export function paymentsController({
   | 'config'
   | 'cacheService'
   | 'licenseCodesService'
-  | 'tiersService'
   | 'routeGuards'
 >) {
   return async function (fastify: FastifyInstance) {
@@ -368,12 +365,8 @@ export function paymentsController({
         },
       },
       async (req, rep) => {
-        let response: UserSubscription;
-
         const user: User = await assertUser(req, rep, usersService);
         const userType = (req.query.userType as UserType) || UserType.Individual;
-
-        const isLifetimeUser = user.lifetime && userType === UserType.Individual;
 
         let subscriptionInCache: UserSubscription | null | undefined;
         try {
@@ -388,22 +381,8 @@ export function paymentsController({
           return subscriptionInCache;
         }
 
-        if (isLifetimeUser) {
-          try {
-            const userTier = await tiersService.getTiersProductsByUserId(user.id);
-            const lifetimePlan = userTier.filter((tier) => tier.billingType === 'lifetime');
-
-            response = { type: 'lifetime', productId: lifetimePlan[0].productId };
-          } catch (error) {
-            if (!(error instanceof TierNotFoundError)) {
-              throw error;
-            }
-
-            response = { type: 'lifetime' };
-          }
-        } else {
-          response = await getUserSubscription(user.customerId, userType);
-        }
+        const hasRedeemedCancellationTrial = await usersService.hasRedeemedCancellationTrial(user.customerId);
+        const response = await paymentService.getUserPlan(user, userType, hasRedeemedCancellationTrial);
 
         cacheService.setSubscription(user.customerId, userType, response).catch((err) => {
           Logger.error(`Error while trying to set subscription cache for ${user.customerId}`);
@@ -458,7 +437,7 @@ export function paymentsController({
           return rep.status(400).send({ message: errorMessage });
         }
 
-        const prices = await stripeAdapter.getPrices(currencyValue);
+        const prices = await paymentService.getPrices(currencyValue);
 
         const mappedPrices = prices
           .filter((price) => price.type === UserType.Individual)
@@ -469,6 +448,8 @@ export function paymentsController({
             amount: price.amount,
             bytes: price.bytes,
             interval: price.commitmentPlan ? 'year' : price?.interval,
+            tierId: price.tierId,
+            planName: price.planName,
           }));
 
         return mappedPrices;

@@ -128,6 +128,7 @@ export class StripeAdapter {
           currency,
           decimalAmount: (currencyOptions.unit_amount as number) / 100,
           type: price.metadata.type === 'business' ? UserType.Business : UserType.Individual,
+          planName: price.metadata.name || undefined,
           ...businessSeats,
         });
       });
@@ -153,6 +154,7 @@ export class StripeAdapter {
       currency,
       decimalAmount: (price.currency_options![currency].unit_amount as number) / 100,
       type: isBusinessPlan ? UserType.Business : UserType.Individual,
+      planName: price.metadata.name || undefined,
       ...businessSeats,
     });
   }
