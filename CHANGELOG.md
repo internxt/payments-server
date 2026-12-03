@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.0](https://github.com/internxt/payments-server/compare/v1.0.4...v1.1.0) (2026-12-03)
+
+
+### Features
+
+* return plan name and tier of prices ([d414eec](https://github.com/internxt/payments-server/commit/d414eec0974df89117fc3f89d02a84781bb6c90d))
+* return plan name and tier on prices and user plan ([fb16302](https://github.com/internxt/payments-server/commit/fb1630275343ba814a3373d5be95bcb7438d684b))
+* return the user plan with its tier ([ee6be27](https://github.com/internxt/payments-server/commit/ee6be27c5bdace3e23c373d277620b363a341ec2))
+
 ## [1.0.4](https://github.com/internxt/payments-server/compare/v1.0.3...v1.0.4) (2026-11-25)
 
 
