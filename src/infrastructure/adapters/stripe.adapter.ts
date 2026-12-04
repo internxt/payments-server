@@ -117,12 +117,21 @@ export class StripeAdapter {
   }
 
   async getPricesByProductId(productId: string, currency: string = 'eur') {
-    const prices = await this.provider.prices.list({
-      product: productId,
-      active: true,
-      expand: ['data.currency_options'],
-      limit: 100,
-    });
+    const prices = await this.provider.prices
+      .list({
+        product: productId,
+        active: true,
+        expand: ['data.currency_options'],
+        limit: 100,
+      })
+      .catch((error) => {
+        const isUnknownProduct =
+          error instanceof Stripe.errors.StripeInvalidRequestError &&
+          error.code === 'resource_missing' &&
+          error.param === 'product';
+        if (isUnknownProduct) return { data: [] as Stripe.Price[] };
+        throw error;
+      });
 
     const formattedPrices = prices.data.map((price) => {
       const businessSeats = this.getBusinessSeats(price);

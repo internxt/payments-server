@@ -482,6 +482,33 @@ describe('Stripe Adapter', () => {
       expect(fallbackPrice.currency).toBe('eur');
     });
 
+    test('When the product does not exist, then no prices are returned', async () => {
+      jest.spyOn(stripe.prices, 'list').mockRejectedValue(
+        new Stripe.errors.StripeInvalidRequestError({
+          type: 'invalid_request_error',
+          code: 'resource_missing',
+          param: 'product',
+          message: "No such product: 'prod_unknown'",
+        }),
+      );
+
+      const prices = await stripeAdapter.getPricesByProductId('prod_unknown', 'eur');
+
+      expect(prices).toStrictEqual([]);
+    });
+
+    test('When Stripe fails for another reason, then the error is not hidden', async () => {
+      const stripeError = new Stripe.errors.StripeInvalidRequestError({
+        type: 'invalid_request_error',
+        code: 'parameter_invalid_empty',
+        param: 'limit',
+        message: 'Invalid limit',
+      });
+      jest.spyOn(stripe.prices, 'list').mockRejectedValue(stripeError);
+
+      await expect(stripeAdapter.getPricesByProductId('prod_premium', 'eur')).rejects.toThrow(stripeError);
+    });
+
     test('When a price is free, then its amount is zero', async () => {
       const price = getPrice({ currency: 'eur', currency_options: { eur: currencyOption(0) } });
       jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
