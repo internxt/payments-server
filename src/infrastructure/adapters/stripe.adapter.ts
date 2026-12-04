@@ -1,4 +1,5 @@
 import Stripe from 'stripe';
+import { ProductPrice } from '../../types/products';
 
 import { InvalidConfirmationTokenError, UserNotFoundError } from '../../errors/PaymentErrors';
 import { Customer, CreateCustomerParams, UpdateCustomerParams } from '../domain/entities/customer';
@@ -116,7 +117,7 @@ export class StripeAdapter {
     return products.data;
   }
 
-  async getPricesByProductId(productId: string, currency: string = 'eur') {
+  async getPricesByProductId(productId: string, currency: string = 'eur'): Promise<ProductPrice[]> {
     const prices = await this.provider.prices
       .list({
         product: productId,

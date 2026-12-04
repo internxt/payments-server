@@ -66,7 +66,7 @@ export function productsController({
         },
         config: {
           rateLimit: {
-            max: 10,
+            max: 30,
             timeWindow: '1 minute',
           },
           skipAuth: true,
@@ -101,7 +101,7 @@ export function productsController({
         },
         config: {
           rateLimit: {
-            max: 5,
+            max: 30,
             timeWindow: '1 minute',
           },
           skipAuth: true,
