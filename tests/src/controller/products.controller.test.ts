@@ -7,6 +7,8 @@ import { ProductsService } from '../../../src/services/products.service';
 import { Service } from '../../../src/core/users/Tier';
 import Logger from '../../../src/Logger';
 import CacheService from '../../../src/services/cache.service';
+import { NotFoundError } from '../../../src/errors/Errors';
+import { UserType } from '../../../src/core/users/User';
 
 let app: FastifyInstance;
 
@@ -216,6 +218,110 @@ describe('Testing products endpoints', () => {
       expect(responseBody).toStrictEqual(mockedTier);
       expect(cachedTierSPy).toHaveBeenCalledWith(mockedUser.uuid);
       expect(getTierUserSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Fetching the products shown to customers', () => {
+    test('When the products are requested without a session, then their id and name are returned', async () => {
+      const products = [
+        { id: 'prod_essential', name: 'Essential' },
+        { id: 'prod_premium', name: 'Premium' },
+      ];
+      const getProductsSpy = jest
+        .spyOn(ProductsService.prototype, 'getAvailableProducts')
+        .mockResolvedValueOnce(products);
+
+      const response = await app.inject({ path: '/products/available', method: 'GET' });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toStrictEqual(products);
+      expect(getProductsSpy).toHaveBeenCalledWith(undefined);
+    });
+
+    test('When the products of a user type are requested, then only that type is fetched', async () => {
+      const getProductsSpy = jest.spyOn(ProductsService.prototype, 'getAvailableProducts').mockResolvedValueOnce([]);
+
+      const response = await app.inject({ path: '/products/available?type=business', method: 'GET' });
+
+      expect(response.statusCode).toBe(200);
+      expect(getProductsSpy).toHaveBeenCalledWith(UserType.Business);
+    });
+
+    test('When the user type is not valid, then an error indicating so is returned', async () => {
+      const getProductsSpy = jest.spyOn(ProductsService.prototype, 'getAvailableProducts');
+
+      const response = await app.inject({ path: '/products/available?type=unknown', method: 'GET' });
+
+      expect(response.statusCode).toBe(400);
+      expect(getProductsSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Fetching the prices of a product', () => {
+    const price = {
+      id: 'price_premium_monthly',
+      productId: 'prod_premium',
+      planName: 'premium',
+      type: 'recurring' as const,
+      bytes: 2199023255552,
+      interval: 'month' as const,
+      intervalCount: 1,
+      commitmentPlan: true,
+      amount: 21.99,
+      currency: 'usd',
+      minimumSeats: undefined,
+      maximumSeats: undefined,
+    };
+
+    test('When the prices are requested without a session, then they are returned in the requested currency', async () => {
+      const getPricesSpy = jest.spyOn(ProductsService.prototype, 'getPricesByProductId').mockResolvedValueOnce([price]);
+
+      const response = await app.inject({ path: '/products/prod_premium/prices?currency=usd', method: 'GET' });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toStrictEqual([
+        {
+          id: price.id,
+          productId: price.productId,
+          planName: price.planName,
+          type: price.type,
+          bytes: price.bytes,
+          interval: price.interval,
+          intervalCount: price.intervalCount,
+          commitmentPlan: price.commitmentPlan,
+          amount: price.amount,
+          currency: price.currency,
+        },
+      ]);
+      expect(getPricesSpy).toHaveBeenCalledWith('prod_premium', 'usd');
+    });
+
+    test('When the product id is not a Stripe product id, then an error indicating so is returned', async () => {
+      const getPricesSpy = jest.spyOn(ProductsService.prototype, 'getPricesByProductId');
+
+      const response = await app.inject({ path: '/products/premium/prices', method: 'GET' });
+
+      expect(response.statusCode).toBe(400);
+      expect(getPricesSpy).not.toHaveBeenCalled();
+    });
+
+    test('When the currency is not supported, then an error indicating so is returned', async () => {
+      const getPricesSpy = jest.spyOn(ProductsService.prototype, 'getPricesByProductId');
+
+      const response = await app.inject({ path: '/products/prod_premium/prices?currency=gbp', method: 'GET' });
+
+      expect(response.statusCode).toBe(400);
+      expect(getPricesSpy).not.toHaveBeenCalled();
+    });
+
+    test('When the product has no prices, then an error indicating so is returned', async () => {
+      jest
+        .spyOn(ProductsService.prototype, 'getPricesByProductId')
+        .mockRejectedValueOnce(new NotFoundError('No prices found for product prod_unknown'));
+
+      const response = await app.inject({ path: '/products/prod_unknown/prices', method: 'GET' });
+
+      expect(response.statusCode).toBe(404);
     });
   });
 });
