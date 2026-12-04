@@ -104,6 +104,50 @@ export class StripeAdapter {
     return PaymentMethod.toDomain(paymentMethods);
   }
 
+  async getProducts(type?: UserType) {
+    const typeFilter = type ? ` AND metadata['type']:'${type}'` : '';
+    const query = `active:'true' AND metadata['show']:'1'${typeFilter}`;
+
+    const products = await this.provider.products.search({
+      query,
+      limit: 20,
+    });
+
+    return products.data;
+  }
+
+  async getPricesByProductId(productId: string, currency: string = 'eur') {
+    const prices = await this.provider.prices.list({
+      product: productId,
+      active: true,
+      expand: ['data.currency_options'],
+      limit: 100,
+    });
+
+    const formattedPrices = prices.data.map((price) => {
+      const businessSeats = this.getBusinessSeats(price);
+      const priceCurrency = price.currency_options?.[currency] ? currency : price.currency;
+      const unitAmount = price.currency_options?.[priceCurrency]?.unit_amount;
+      const maxSpaceBytes = price.metadata.maxSpaceBytes;
+
+      return {
+        id: price.id,
+        productId: price.product as string,
+        planName: price.metadata.name || undefined,
+        type: price.type,
+        bytes: maxSpaceBytes ? Number.parseInt(maxSpaceBytes) : undefined,
+        interval: price.recurring?.interval,
+        intervalCount: price.recurring?.interval_count,
+        commitmentPlan: this.hasAnnualCommitment(price),
+        amount: unitAmount == null ? undefined : unitAmount / 100,
+        currency: priceCurrency,
+        ...businessSeats,
+      };
+    });
+
+    return formattedPrices;
+  }
+
   async getPrices(currency: string = 'eur'): Promise<Price[]> {
     const prices = await this.provider.prices.search({
       query: 'metadata["show"]:"1" active:"true" currency:"eur"',
