@@ -212,6 +212,58 @@ describe('Cache Service', () => {
     });
   });
 
+  describe('Products shown to customers', () => {
+    const products = [
+      { id: 'prod_essential', name: 'Essential' },
+      { id: 'prod_premium', name: 'Premium' },
+    ];
+
+    test('When the products of a user type are cached, then they are fetched for that type only', async () => {
+      await cacheService.setProducts(UserType.Individual, products);
+
+      const individualProducts = await cacheService.getProducts(UserType.Individual);
+      const businessProducts = await cacheService.getProducts(UserType.Business);
+
+      expect(individualProducts).toStrictEqual(products);
+      expect(businessProducts).toBeNull();
+    });
+
+    test('When the products of every type are cached, then they are fetched without a type', async () => {
+      await cacheService.setProducts(undefined, products);
+
+      const allProducts = await cacheService.getProducts();
+
+      expect(allProducts).toStrictEqual(products);
+    });
+  });
+
+  describe('Prices of a product', () => {
+    const prices = [
+      {
+        id: 'price_premium_monthly',
+        productId: 'prod_premium',
+        planName: 'premium',
+        type: 'recurring' as const,
+        bytes: 2199023255552,
+        interval: 'month' as const,
+        intervalCount: 1,
+        commitmentPlan: true,
+        amount: 21.99,
+        currency: 'usd',
+      },
+    ];
+
+    test('When the prices of a product are cached, then they are fetched for that currency only', async () => {
+      await cacheService.setProductPrices('prod_premium', 'usd', prices);
+
+      const usdPrices = await cacheService.getProductPrices('prod_premium', 'usd');
+      const eurPrices = await cacheService.getProductPrices('prod_premium', 'eur');
+
+      expect(usdPrices).toStrictEqual(prices);
+      expect(eurPrices).toBeNull();
+    });
+  });
+
   describe('Single use of payment confirmation tokens', () => {
     test('When a confirmation token is used for the first time, then it is accepted', async () => {
       await expect(cacheService.markConfirmationTokenAsUsed('ctoken_first_use')).resolves.toBe(true);

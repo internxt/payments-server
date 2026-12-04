@@ -1,16 +1,13 @@
 import { Service, Tier } from '../core/users/Tier';
 import { User, UserType } from '../core/users/User';
 import { StripeAdapter } from '../infrastructure/adapters/stripe.adapter';
+import { Product, ProductPrice } from '../types/products';
+import CacheService from './cache.service';
 import { UserNotFoundError } from '../errors/PaymentErrors';
 import { NotFoundError } from '../errors/Errors';
 import { TierNotFoundError, TiersService } from './tiers.service';
 import { UserFeaturesOverridesService } from './userFeaturesOverride.service';
 import { UsersService } from './users.service';
-
-interface Product {
-  id: string;
-  name: string;
-}
 
 export class ProductsService {
   constructor(
@@ -18,23 +15,37 @@ export class ProductsService {
     private readonly usersService: UsersService,
     private readonly userFeatureOverridesService: UserFeaturesOverridesService,
     private readonly stripeAdapter: StripeAdapter,
+    private readonly cacheService: CacheService,
   ) {}
 
   async getAvailableProducts(type?: UserType): Promise<Product[]> {
-    const products = await this.stripeAdapter.getProducts(type);
+    const cachedProducts = await this.cacheService.getProducts(type);
+    if (cachedProducts) return cachedProducts;
 
-    return products.map((product) => ({
+    const stripeProducts = await this.stripeAdapter.getProducts(type);
+    const products = stripeProducts.map((product) => ({
       id: product.id,
       name: product.name,
     }));
+
+    if (products.length > 0) {
+      await this.cacheService.setProducts(type, products);
+    }
+
+    return products;
   }
 
-  async getPricesByProductId(productId: string, currency?: string) {
+  async getPricesByProductId(productId: string, currency = 'eur'): Promise<ProductPrice[]> {
+    const cachedPrices = await this.cacheService.getProductPrices(productId, currency);
+    if (cachedPrices) return cachedPrices;
+
     const prices = await this.stripeAdapter.getPricesByProductId(productId, currency);
 
     if (prices.length === 0) {
       throw new NotFoundError(`No prices found for product ${productId}`);
     }
+
+    await this.cacheService.setProductPrices(productId, currency, prices);
 
     return prices;
   }
