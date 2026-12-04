@@ -24,14 +24,14 @@ export class ResolvePlanToApply {
       case 'subscription':
         const subscription = await this.fromSubscription(user);
 
-        if (!subscription) throw new BadRequestError(`Subscription for user ${user.uuid} has been not found`);
+        if (!subscription) throw new BadRequestError(`Subscription for user ${user.uuid} not found`);
 
         return subscription;
 
       case 'lifetime': {
         const lifetime = await this.fromLifetimes(user, purchase.invoiceId);
 
-        if (!lifetime) throw new BadRequestError(`Lifetime for user ${user.uuid} has been not found`);
+        if (!lifetime) throw new BadRequestError(`Lifetime for user ${user.uuid} not found`);
 
         return lifetime;
       }
