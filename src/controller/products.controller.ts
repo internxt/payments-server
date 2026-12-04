@@ -3,6 +3,8 @@ import Logger from '../Logger';
 import { Tier } from '../core/users/Tier';
 import { setupAuth } from '../plugins/auth';
 import { type Dependencies } from '../dependencies';
+import { ALLOWED_CURRENCIES } from '../types/payment';
+import { UserType } from '../core/users/User';
 
 export function productsController({
   productsService,
@@ -44,6 +46,73 @@ export function productsController({
           Logger.error(`[PRODUCTS/GET]: Error ${(error as Error).message} for user ${userUuid}`);
           return res.status(500).send({ message: 'Internal Server Error' });
         }
+      },
+    );
+
+    fastify.get<{
+      Querystring: {
+        type?: UserType;
+      };
+    }>(
+      '/available',
+      {
+        schema: {
+          querystring: {
+            type: 'object',
+            properties: {
+              type: { type: 'string', enum: Object.values(UserType) },
+            },
+          },
+        },
+        config: {
+          rateLimit: {
+            max: 10,
+            timeWindow: '1 minute',
+          },
+          skipAuth: true,
+        },
+      },
+      async (request, reply) => {
+        const { type } = request.query;
+
+        const availableProducts = await productsService.getAvailableProducts(type);
+
+        return reply.status(200).send(availableProducts);
+      },
+    );
+
+    fastify.get<{ Params: { productId: string }; Querystring: { currency?: string } }>(
+      '/:productId/prices',
+      {
+        schema: {
+          params: {
+            type: 'object',
+            required: ['productId'],
+            properties: {
+              productId: { type: 'string', pattern: '^prod_[A-Za-z0-9]+$', maxLength: 64 },
+            },
+          },
+          querystring: {
+            type: 'object',
+            properties: {
+              currency: { type: 'string', enum: ALLOWED_CURRENCIES },
+            },
+          },
+        },
+        config: {
+          rateLimit: {
+            max: 5,
+            timeWindow: '1 minute',
+          },
+          skipAuth: true,
+        },
+      },
+      async (request, reply) => {
+        const { productId } = request.params;
+        const { currency } = request.query;
+        const prices = await productsService.getPricesByProductId(productId, currency);
+
+        return reply.status(200).send(prices);
       },
     );
 
