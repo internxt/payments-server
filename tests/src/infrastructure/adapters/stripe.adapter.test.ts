@@ -313,9 +313,49 @@ describe('Stripe Adapter', () => {
       expect(prices[0].minimumSeats).toBe(1);
       expect(prices[0].maximumSeats).toBe(10);
     });
+
+    test('When a price is named after a plan, then the plan name is kept', async () => {
+      const stripePrice = getPrice({
+        metadata: { show: '1', maxSpaceBytes: '2199023255552', type: 'individual', name: 'premium' },
+        product: { ...PRODUCT_BASE, id: 'prod_premium' } as Stripe.Product,
+        currency_options: {
+          eur: {
+            unit_amount: 999,
+            tax_behavior: 'exclusive',
+            custom_unit_amount: null,
+            unit_amount_decimal: Stripe.Decimal.from('999'),
+          },
+        },
+      });
+      jest.spyOn(stripe.prices, 'search').mockResolvedValue({ data: [stripePrice] } as any);
+
+      const prices = await stripeAdapter.getPrices('eur');
+
+      expect(prices[0].planName).toBe('premium');
+    });
   });
 
   describe('Get price by ID', () => {
+    test('When the price is named after a plan, then the plan name is kept', async () => {
+      const stripePrice = getPrice({
+        metadata: { maxSpaceBytes: '2199023255552', type: 'individual', name: 'ultimate' },
+        product: { ...PRODUCT_BASE, id: 'prod_ultimate' } as Stripe.Product,
+        currency_options: {
+          eur: {
+            unit_amount: 999,
+            tax_behavior: 'exclusive',
+            custom_unit_amount: null,
+            unit_amount_decimal: Stripe.Decimal.from('999'),
+          },
+        },
+      });
+      jest.spyOn(stripe.prices, 'retrieve').mockResolvedValue(stripePrice as any);
+
+      const price = await stripeAdapter.getPriceById(stripePrice.id, 'eur');
+
+      expect(price.planName).toBe('ultimate');
+    });
+
     test('When getting a price by its ID, then the price is returned with the correct data', async () => {
       const stripePrice = getPrice({
         metadata: { maxSpaceBytes: '107374182400', type: 'individual', annualCommitment: 'false' },

@@ -435,10 +435,12 @@ export function getSubscription({
   type = 'subscription',
   userType = UserType.Individual,
   seats,
+  productId = `prod_${randomDataGenerator.string({ length: 8 })}`,
 }: {
   type: 'free' | 'subscription' | 'lifetime';
   userType?: UserType;
   seats?: { minimumSeats: number; maximumSeats: number };
+  productId?: string;
 }): UserSubscription {
   const availableSeats = seats ?? undefined;
   return {
@@ -450,7 +452,7 @@ export function getSubscription({
     nextPayment: 1774631776,
     amountAfterCoupon: 0,
     priceId: `price_${randomDataGenerator.string({ length: 12 })}`,
-    productId: `prod_${randomDataGenerator.string({ length: 8 })}`,
+    productId,
     userType,
     plan: {
       simpleName: 'Essential',

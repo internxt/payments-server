@@ -1166,7 +1166,7 @@ describe('Checkout controller', () => {
 
       expect(response.statusCode).toBe(200);
       expect(responseBody).toStrictEqual({
-        price: mockedPrice.toJSON(),
+        price: { ...mockedPrice.toJSON(), tierId: null, planName: null },
         taxes: {
           tax: taxes.tax_amount_exclusive,
           decimalTax: taxes.tax_amount_exclusive / 100,
@@ -1227,7 +1227,7 @@ describe('Checkout controller', () => {
 
         expect(response.statusCode).toBe(200);
         expect(responseBody).toStrictEqual({
-          price: mockedPrice.toJSON(),
+          price: { ...mockedPrice.toJSON(), tierId: null, planName: null },
           taxes: {
             tax: taxes.tax_amount_exclusive,
             decimalTax: taxes.tax_amount_exclusive / 100,
@@ -1269,7 +1269,7 @@ describe('Checkout controller', () => {
 
         expect(response.statusCode).toBe(200);
         expect(responseBody).toStrictEqual({
-          price: mockedPrice.toJSON(),
+          price: { ...mockedPrice.toJSON(), tierId: null, planName: null },
           taxes: {
             tax: taxes.tax_amount_exclusive,
             decimalTax: taxes.tax_amount_exclusive / 100,
@@ -1313,7 +1313,7 @@ describe('Checkout controller', () => {
 
         expect(response.statusCode).toBe(200);
         expect(responseBody).toStrictEqual({
-          price: mockedPrice.toJSON(),
+          price: { ...mockedPrice.toJSON(), tierId: null, planName: null },
           taxes: {
             tax: taxes.tax_amount_exclusive,
             decimalTax: taxes.tax_amount_exclusive / 100,
@@ -1322,6 +1322,20 @@ describe('Checkout controller', () => {
           },
         });
       });
+    });
+
+    test('When the price grants a plan, then it is returned with its tier and plan name', async () => {
+      const premiumPrice = getPriceEntity({ interval: 'year', tierId: 'tier_premium', planName: 'premium' });
+      jest.spyOn(PaymentService.prototype, 'getPrice').mockResolvedValue(premiumPrice);
+
+      const response = await app.inject({
+        path: '/checkout/price-by-id',
+        query: { priceId: premiumPrice.id },
+        method: 'GET',
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json().price).toMatchObject({ tierId: 'tier_premium', planName: 'premium' });
     });
 
     describe('Handling errors', () => {
@@ -1355,7 +1369,7 @@ describe('Checkout controller', () => {
 
         expect(response.statusCode).toBe(200);
         expect(responseBody).toStrictEqual({
-          price: mockedPrice.toJSON(),
+          price: { ...mockedPrice.toJSON(), tierId: null, planName: null },
           taxes: {
             tax: 0,
             decimalTax: 0,

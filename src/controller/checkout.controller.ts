@@ -374,7 +374,7 @@ export function checkoutController({
         const userUuid = req.user?.payload?.uuid;
         const user = await usersService.findUserByUuid(userUuid).catch(() => null);
 
-        const price = await stripeAdapter.getPriceById(priceId, currency);
+        const price = await paymentService.getPrice(priceId, currency);
 
         const isUserAddressProvided = !!userAddress || (!!postalCode && !!country) || !!user?.customerId;
         const isCountryAllowedForTaxes = stripeAdapter.shouldCalculateTax(country);
