@@ -6,6 +6,12 @@ export class NotFoundSubscriptionError extends NotFoundError {
   }
 }
 
+export class RevokedPurchaseError extends BadRequestError {
+  constructor(invoiceId: string) {
+    super(`Purchase of invoice ${invoiceId} was refunded or disputed`);
+  }
+}
+
 export class InvalidSeatNumberError extends BadRequestError {
   constructor(message: string) {
     super(message);

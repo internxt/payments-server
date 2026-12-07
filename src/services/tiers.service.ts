@@ -2,7 +2,7 @@ import axios from 'axios';
 import { TiersRepository } from '../core/users/MongoDBTiersRepository';
 import { UsersTiersRepository } from '../core/users/MongoDBUsersTiersRepository';
 import { Service, Tier } from '../core/users/Tier';
-import { User } from '../core/users/User';
+import { User, UserType } from '../core/users/User';
 import { BadRequestError } from '../errors/Errors';
 import { MailService } from './mail.service';
 import { StorageService } from './storage.service';
@@ -62,6 +62,16 @@ export class TiersService {
     if (!deletedTierFromUser) {
       throw new UsersTiersError(`Error while deleting a tier ${tierId} from user Id ${userId}`);
     }
+  }
+
+  async getUserTier(userId: User['id'], userType: UserType.Individual | UserType.Business): Promise<Tier | null> {
+    const userTiers = await this.getTiersProductsByUserId(userId).catch((error) => {
+      if (error instanceof TierNotFoundError) return [];
+      throw error;
+    });
+    const isBusiness = userType === UserType.Business;
+
+    return userTiers.find((tier) => tier.featuresPerService[Service.Drive].workspaces.enabled === isBusiness) ?? null;
   }
 
   async getTiersProductsByUserId(userId: User['id']): Promise<Tier[]> {
