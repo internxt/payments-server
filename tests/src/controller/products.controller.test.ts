@@ -237,6 +237,43 @@ describe('Testing products endpoints', () => {
       maximumSeats: undefined,
     };
 
+    beforeEach(() => {
+      jest.spyOn(CacheService.prototype, 'getAvailableProducts').mockResolvedValue(null);
+      jest.spyOn(CacheService.prototype, 'setAvailableProducts').mockResolvedValue(undefined);
+    });
+
+    test('When the products are cached, then they are returned without fetching them again', async () => {
+      const products = [{ id: 'prod_essential', name: 'Essential', prices: [essentialPrice] }];
+      jest.spyOn(CacheService.prototype, 'getAvailableProducts').mockResolvedValue(products);
+      const getProductsSpy = jest.spyOn(ProductsService.prototype, 'getAvailableProducts');
+
+      const response = await app.inject({ path: '/products/available?type=individual&currency=usd', method: 'GET' });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toStrictEqual(JSON.parse(JSON.stringify(products)));
+      expect(CacheService.prototype.getAvailableProducts).toHaveBeenCalledWith(UserType.Individual, 'usd');
+      expect(getProductsSpy).not.toHaveBeenCalled();
+    });
+
+    test('When the products are not cached, then they are cached for their type and currency', async () => {
+      const products = [{ id: 'prod_essential', name: 'Essential', prices: [essentialPrice] }];
+      jest.spyOn(ProductsService.prototype, 'getAvailableProducts').mockResolvedValueOnce(products);
+
+      const response = await app.inject({ path: '/products/available?type=individual&currency=usd', method: 'GET' });
+
+      expect(response.statusCode).toBe(200);
+      expect(CacheService.prototype.setAvailableProducts).toHaveBeenCalledWith(UserType.Individual, 'usd', products);
+    });
+
+    test('When no products are found, then nothing is cached', async () => {
+      jest.spyOn(ProductsService.prototype, 'getAvailableProducts').mockResolvedValueOnce([]);
+
+      const response = await app.inject({ path: '/products/available', method: 'GET' });
+
+      expect(response.statusCode).toBe(200);
+      expect(CacheService.prototype.setAvailableProducts).not.toHaveBeenCalled();
+    });
+
     test('When the products are requested without a session, then each one is returned with its prices', async () => {
       const products = [{ id: 'prod_essential', name: 'Essential', prices: [essentialPrice] }];
       const getProductsSpy = jest
@@ -313,6 +350,32 @@ describe('Testing products endpoints', () => {
       maximumSeats: undefined,
     };
 
+    beforeEach(() => {
+      jest.spyOn(CacheService.prototype, 'getProductPrices').mockResolvedValue(null);
+      jest.spyOn(CacheService.prototype, 'setProductPrices').mockResolvedValue(undefined);
+    });
+
+    test('When the prices are cached, then they are returned without fetching them again', async () => {
+      jest.spyOn(CacheService.prototype, 'getProductPrices').mockResolvedValue([price]);
+      const getPricesSpy = jest.spyOn(ProductsService.prototype, 'getPricesByProductId');
+
+      const response = await app.inject({ path: '/products/prod_premium/prices?currency=usd', method: 'GET' });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toStrictEqual(JSON.parse(JSON.stringify([price])));
+      expect(CacheService.prototype.getProductPrices).toHaveBeenCalledWith('prod_premium', 'usd');
+      expect(getPricesSpy).not.toHaveBeenCalled();
+    });
+
+    test('When the prices are not cached, then they are cached for their currency', async () => {
+      jest.spyOn(ProductsService.prototype, 'getPricesByProductId').mockResolvedValueOnce([price]);
+
+      const response = await app.inject({ path: '/products/prod_premium/prices?currency=usd', method: 'GET' });
+
+      expect(response.statusCode).toBe(200);
+      expect(CacheService.prototype.setProductPrices).toHaveBeenCalledWith('prod_premium', 'usd', [price]);
+    });
+
     test('When the prices are requested without a session, then they are returned in the requested currency', async () => {
       const getPricesSpy = jest.spyOn(ProductsService.prototype, 'getPricesByProductId').mockResolvedValueOnce([price]);
 
@@ -362,6 +425,7 @@ describe('Testing products endpoints', () => {
       const response = await app.inject({ path: '/products/prod_unknown/prices', method: 'GET' });
 
       expect(response.statusCode).toBe(404);
+      expect(CacheService.prototype.setProductPrices).not.toHaveBeenCalled();
     });
   });
 });

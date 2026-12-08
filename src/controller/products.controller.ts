@@ -77,7 +77,15 @@ export function productsController({
       async (request, reply) => {
         const { type, currency } = request.query;
 
+        const cachedProducts = await cacheService.getAvailableProducts(type, currency);
+        if (cachedProducts) {
+          return reply.status(200).send(cachedProducts);
+        }
+
         const availableProducts = await productsService.getAvailableProducts(type, currency);
+        if (availableProducts.length > 0) {
+          await cacheService.setAvailableProducts(type, currency, availableProducts);
+        }
 
         return reply.status(200).send(availableProducts);
       },
@@ -112,7 +120,14 @@ export function productsController({
       async (request, reply) => {
         const { productId } = request.params;
         const { currency } = request.query;
+
+        const cachedPrices = await cacheService.getProductPrices(productId, currency);
+        if (cachedPrices) {
+          return reply.status(200).send(cachedPrices);
+        }
+
         const prices = await productsService.getPricesByProductId(productId, currency);
+        await cacheService.setProductPrices(productId, currency, prices);
 
         return reply.status(200).send(prices);
       },

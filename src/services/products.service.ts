@@ -1,8 +1,7 @@
 import { Service, Tier } from '../core/users/Tier';
 import { User, UserType } from '../core/users/User';
 import { StripeAdapter } from '../infrastructure/adapters/stripe.adapter';
-import { Product, ProductPrice, ProductWithPrices } from '../types/products';
-import CacheService from './cache.service';
+import { ProductPrice, ProductWithPrices } from '../types/products';
 import { UserNotFoundError } from '../errors/PaymentErrors';
 import { NotFoundError } from '../errors/Errors';
 import { TierNotFoundError, TiersService } from './tiers.service';
@@ -15,58 +14,32 @@ export class ProductsService {
     private readonly usersService: UsersService,
     private readonly userFeatureOverridesService: UserFeaturesOverridesService,
     private readonly stripeAdapter: StripeAdapter,
-    private readonly cacheService: CacheService,
   ) {}
 
   /**
    * Returns the products shown to customers with their prices in the requested currency, so a client can show
    * the whole catalog with a single request. A product without prices cannot be bought, so it is left out.
-   * Products and prices come from the same caches as the endpoints that return them one by one.
    */
   async getAvailableProducts(type?: UserType, currency?: string): Promise<ProductWithPrices[]> {
-    const products = await this.getProducts(type);
+    const products = await this.stripeAdapter.getProducts(type);
 
     const productsWithPrices = await Promise.all(
       products.map(async (product) => ({
-        ...product,
-        prices: await this.getPricesByProductId(product.id, currency).catch((error) => {
-          if (error instanceof NotFoundError) return [];
-          throw error;
-        }),
+        id: product.id,
+        name: product.name,
+        prices: await this.stripeAdapter.getPricesByProductId(product.id, currency),
       })),
     );
 
     return productsWithPrices.filter((product) => product.prices.length > 0);
   }
 
-  private async getProducts(type?: UserType): Promise<Product[]> {
-    const cachedProducts = await this.cacheService.getProducts(type);
-    if (cachedProducts) return cachedProducts;
-
-    const stripeProducts = await this.stripeAdapter.getProducts(type);
-    const products = stripeProducts.map((product) => ({
-      id: product.id,
-      name: product.name,
-    }));
-
-    if (products.length > 0) {
-      await this.cacheService.setProducts(type, products);
-    }
-
-    return products;
-  }
-
-  async getPricesByProductId(productId: string, currency = 'eur'): Promise<ProductPrice[]> {
-    const cachedPrices = await this.cacheService.getProductPrices(productId, currency);
-    if (cachedPrices) return cachedPrices;
-
+  async getPricesByProductId(productId: string, currency?: string): Promise<ProductPrice[]> {
     const prices = await this.stripeAdapter.getPricesByProductId(productId, currency);
 
     if (prices.length === 0) {
       throw new NotFoundError(`No prices found for product ${productId}`);
     }
-
-    await this.cacheService.setProductPrices(productId, currency, prices);
 
     return prices;
   }

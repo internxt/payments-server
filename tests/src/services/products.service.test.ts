@@ -7,7 +7,7 @@ import { getProduct, getUser, newTier } from '../fixtures';
 import { createTestServices } from '../helpers/services-factory';
 
 describe('Products Service Tests', () => {
-  const { productsService, usersService, tiersService, userFeaturesOverridesService, stripeAdapter, cacheService } =
+  const { productsService, usersService, tiersService, userFeaturesOverridesService, stripeAdapter } =
     createTestServices();
 
   beforeEach(() => {
@@ -382,58 +382,6 @@ describe('Products Service Tests', () => {
       maximumSeats: undefined,
     });
 
-    beforeEach(() => {
-      jest.spyOn(cacheService, 'getProducts').mockResolvedValue(null);
-      jest.spyOn(cacheService, 'getProductPrices').mockResolvedValue(null);
-      jest.spyOn(cacheService, 'setProducts').mockResolvedValue(undefined);
-      jest.spyOn(cacheService, 'setProductPrices').mockResolvedValue(undefined);
-    });
-
-    it('When the products and their prices are cached, then they are returned without asking Stripe', async () => {
-      jest.spyOn(cacheService, 'getProducts').mockResolvedValue([{ id: 'prod_premium', name: 'Premium' }]);
-      jest.spyOn(cacheService, 'getProductPrices').mockResolvedValue([priceOf('prod_premium')]);
-      const getProductsSpy = jest.spyOn(stripeAdapter, 'getProducts');
-      const getPricesSpy = jest.spyOn(stripeAdapter, 'getPricesByProductId');
-
-      const products = await productsService.getAvailableProducts(UserType.Individual);
-
-      expect(products).toStrictEqual([{ id: 'prod_premium', name: 'Premium', prices: [priceOf('prod_premium')] }]);
-      expect(getProductsSpy).not.toHaveBeenCalled();
-      expect(getPricesSpy).not.toHaveBeenCalled();
-    });
-
-    it('When the products are not cached, then they are fetched and cached for their type', async () => {
-      const product = getProduct({ params: { name: 'Premium' } });
-      jest.spyOn(stripeAdapter, 'getProducts').mockResolvedValue([product]);
-      jest.spyOn(stripeAdapter, 'getPricesByProductId').mockResolvedValue([priceOf(product.id)]);
-      const setProductsSpy = jest.spyOn(cacheService, 'setProducts');
-
-      await productsService.getAvailableProducts(UserType.Individual);
-
-      expect(setProductsSpy).toHaveBeenCalledWith(UserType.Individual, [{ id: product.id, name: 'Premium' }]);
-    });
-
-    it('When the prices of a product are not cached, then they are fetched and cached for their currency', async () => {
-      const product = getProduct({ params: { name: 'Premium' } });
-      jest.spyOn(stripeAdapter, 'getProducts').mockResolvedValue([product]);
-      jest.spyOn(stripeAdapter, 'getPricesByProductId').mockResolvedValue([priceOf(product.id, 'usd')]);
-      const setPricesSpy = jest.spyOn(cacheService, 'setProductPrices');
-
-      await productsService.getAvailableProducts(UserType.Individual, 'usd');
-
-      expect(setPricesSpy).toHaveBeenCalledWith(product.id, 'usd', [priceOf(product.id, 'usd')]);
-    });
-
-    it('When no products are found, then nothing is cached', async () => {
-      jest.spyOn(stripeAdapter, 'getProducts').mockResolvedValue([]);
-      const setProductsSpy = jest.spyOn(cacheService, 'setProducts');
-
-      const products = await productsService.getAvailableProducts();
-
-      expect(products).toStrictEqual([]);
-      expect(setProductsSpy).not.toHaveBeenCalled();
-    });
-
     it('When getting the available products, then each one is returned with its id, name and prices', async () => {
       const product = getProduct({ params: { name: 'Premium' } });
       jest.spyOn(stripeAdapter, 'getProducts').mockResolvedValue([product]);
@@ -481,47 +429,6 @@ describe('Products Service Tests', () => {
   });
 
   describe('Getting the prices of a product', () => {
-    const cachedPrice = {
-      id: 'price_premium_annual',
-      productId: 'prod_premium',
-      type: 'recurring' as const,
-      interval: 'year' as const,
-      intervalCount: 1,
-      commitmentPlan: false,
-      amount: 149.99,
-      currency: 'eur',
-    };
-
-    it('When the prices are cached, then they are returned without asking Stripe', async () => {
-      const getCachedPricesSpy = jest.spyOn(cacheService, 'getProductPrices').mockResolvedValue([cachedPrice]);
-      const getPricesSpy = jest.spyOn(stripeAdapter, 'getPricesByProductId');
-
-      const prices = await productsService.getPricesByProductId('prod_premium');
-
-      expect(prices).toStrictEqual([cachedPrice]);
-      expect(getCachedPricesSpy).toHaveBeenCalledWith('prod_premium', 'eur');
-      expect(getPricesSpy).not.toHaveBeenCalled();
-    });
-
-    it('When the prices are not cached, then they are fetched and cached for their currency', async () => {
-      jest.spyOn(cacheService, 'getProductPrices').mockResolvedValue(null);
-      jest.spyOn(stripeAdapter, 'getPricesByProductId').mockResolvedValue([cachedPrice]);
-      const setPricesSpy = jest.spyOn(cacheService, 'setProductPrices');
-
-      await productsService.getPricesByProductId('prod_premium', 'eur');
-
-      expect(setPricesSpy).toHaveBeenCalledWith('prod_premium', 'eur', [cachedPrice]);
-    });
-
-    it('When the product has no prices, then nothing is cached', async () => {
-      jest.spyOn(cacheService, 'getProductPrices').mockResolvedValue(null);
-      jest.spyOn(stripeAdapter, 'getPricesByProductId').mockResolvedValue([]);
-      const setPricesSpy = jest.spyOn(cacheService, 'setProductPrices');
-
-      await expect(productsService.getPricesByProductId('prod_unknown')).rejects.toThrow(NotFoundError);
-      expect(setPricesSpy).not.toHaveBeenCalled();
-    });
-
     it('When the product has prices, then they are returned in the requested currency', async () => {
       const price = {
         id: 'price_premium_monthly',
