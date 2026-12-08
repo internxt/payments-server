@@ -97,7 +97,7 @@ export function productsController({
 
     fastify.get<{
       Params: { productId: string };
-      Querystring: { currency?: string; country?: string; postalCode?: string; promoCodeName?: string };
+      Querystring: { currency?: string; country?: string; promoCodeName?: string };
     }>(
       '/:productId/prices',
       {
@@ -114,7 +114,6 @@ export function productsController({
             properties: {
               currency: { type: 'string', enum: ALLOWED_CURRENCIES },
               country: { type: 'string', pattern: '^[A-Za-z]{2}$' },
-              postalCode: { type: 'string', minLength: 1, maxLength: 16 },
               promoCodeName: { type: 'string', minLength: 1, maxLength: 64 },
             },
           },
@@ -129,7 +128,7 @@ export function productsController({
       },
       async (request, reply) => {
         const { productId } = request.params;
-        const { currency, country, postalCode, promoCodeName } = request.query;
+        const { currency, country, promoCodeName } = request.query;
 
         let prices: ProductPrice[];
         const cachedPrices = await cacheService.getProductPrices(productId, currency);
@@ -153,7 +152,6 @@ export function productsController({
           promoCodeName,
           customerId: user?.customerId,
           country,
-          postalCode,
         });
 
         return reply.status(200).send(pricesWithTaxes);

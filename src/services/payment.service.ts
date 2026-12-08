@@ -1031,18 +1031,16 @@ export class PaymentService {
     promoCodeName,
     customerId,
     country,
-    postalCode,
   }: {
     productId: string;
     prices: ProductPrice[];
     promoCodeName?: string;
     customerId?: string;
     country?: string;
-    postalCode?: string;
   }): Promise<ProductPriceWithTaxes[]> {
     const promoCode = promoCodeName ? await this.getPromoCodeByName(productId, promoCodeName) : undefined;
     const taxLocation = this.stripeAdapter.shouldCalculateTax(country)
-      ? await this.getConsumerTaxLocation(customerId, postalCode, country)
+      ? await this.getConsumerTaxLocation(customerId, undefined, country)
       : undefined;
 
     return prices.map((price) => {

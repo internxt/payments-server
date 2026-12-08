@@ -462,19 +462,6 @@ describe('Testing products endpoints', () => {
         ]);
       });
 
-      test('When the visitor is in a Spanish territory without VAT, then the prices have no tax', async () => {
-        const response = await app.inject({
-          path: '/products/prod_premium/prices?currency=eur&country=ES&postalCode=35001',
-          method: 'GET',
-        });
-
-        expect(response.statusCode).toBe(200);
-        expect(response.json().map(({ tax, amountWithTax }: any) => ({ tax, amountWithTax }))).toStrictEqual([
-          { tax: 0, amountWithTax: 10 },
-          { tax: 0, amountWithTax: 100 },
-        ]);
-      });
-
       test('When the visitor is in a country without taxes, then every price is the same with and without taxes', async () => {
         const response = await app.inject({
           path: '/products/prod_premium/prices?currency=eur&country=US',
