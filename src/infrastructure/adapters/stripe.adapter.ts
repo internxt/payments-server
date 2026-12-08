@@ -186,12 +186,16 @@ export class StripeAdapter {
     return products.data;
   }
 
+  /**
+   * Returns the prices shown to customers for a product: only the prices marked to be shown, and only while the
+   * product itself is active and shown. A hidden or archived product has no prices to show.
+   */
   async getPricesByProductId(productId: string, currency: string = 'eur') {
     const prices = await this.provider.prices
       .list({
         product: productId,
         active: true,
-        expand: ['data.currency_options'],
+        expand: ['data.currency_options', 'data.product'],
         limit: 100,
       })
       .catch((error) => {
@@ -203,7 +207,12 @@ export class StripeAdapter {
         throw error;
       });
 
-    const formattedPrices = prices.data.map((price) => {
+    const shownPrices = prices.data.filter((price) => {
+      const product = price.product as Stripe.Product;
+      return price.metadata.show === '1' && product.active && product.metadata.show === '1';
+    });
+
+    const formattedPrices = shownPrices.map((price) => {
       const businessSeats = this.getBusinessSeats(price);
       const priceCurrency = price.currency_options?.[currency] ? currency : price.currency;
       const unitAmount = price.currency_options?.[priceCurrency]?.unit_amount;
@@ -211,11 +220,11 @@ export class StripeAdapter {
 
       return {
         id: price.id,
-        productId: price.product as string,
+        productId: (price.product as Stripe.Product).id,
         planName: price.metadata.name || undefined,
         type: price.type,
         bytes: maxSpaceBytes ? Number.parseInt(maxSpaceBytes) : undefined,
-        interval: price.recurring?.interval,
+        interval: this.getInterval(price.recurring?.interval),
         intervalCount: price.recurring?.interval_count,
         commitmentPlan: this.hasAnnualCommitment(price),
         amount: unitAmount == null ? undefined : unitAmount / 100,
