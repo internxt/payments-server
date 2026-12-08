@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.1.1](https://github.com/internxt/payments-server/compare/v1.1.0...v1.1.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* typo in error ([d165aa7](https://github.com/internxt/payments-server/commit/d165aa7cc153f9ae459463a8d7dc7182940eea2e))
+* typo in error ([5c686a9](https://github.com/internxt/payments-server/commit/5c686a9014550aeaa0d32aef5d979e1bed7c64d7))
+* typo in error ([e1facad](https://github.com/internxt/payments-server/commit/e1facadf4f078d8dab2c5f28e33bf88c9ef9b6b2))
+
+
+### Code Refactoring
+
+* add apply user tier ([60aff6a](https://github.com/internxt/payments-server/commit/60aff6aae5383c8c6c2a3d600f5e8e701366e907))
+* add comment to improve the higher tier selection ([c1e7904](https://github.com/internxt/payments-server/commit/c1e7904691e1af0bba5fe32c5a6542a43743b873))
+* add comment to improve the higher tier selection ([71adba7](https://github.com/internxt/payments-server/commit/71adba7a61d238895ea1de5a9b7e13bcfbd2817d))
+* apply the purchased plan first ([01959dd](https://github.com/internxt/payments-server/commit/01959dd756ea81cd9734ddd0d9eede75189db336))
+* apply the purchased plan first ([88dc73e](https://github.com/internxt/payments-server/commit/88dc73eedd2bd8d675ba0f6db1c927cca5343a23))
+* determine user tier from Stripe ([d19b9e4](https://github.com/internxt/payments-server/commit/d19b9e4e1eba898456d3dad1e1b40842d309809b))
+* determine user tier from Stripe ([62b8a9b](https://github.com/internxt/payments-server/commit/62b8a9b523947b491c039aeb2f77c9d894f13d72))
+* resolve the plan to apply per purchase ([bee2a52](https://github.com/internxt/payments-server/commit/bee2a52dbfa3787d3bbfd367256081942db21bb5))
+* resolve the plan to apply per purchase ([aa6b2db](https://github.com/internxt/payments-server/commit/aa6b2db861538cf9e5f26e90ac0b643b6de091c5))
+
 ## [1.1.0](https://github.com/internxt/payments-server/compare/v1.0.4...v1.1.0) (2026-12-03)
 
 
