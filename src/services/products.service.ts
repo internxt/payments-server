@@ -7,9 +7,12 @@ import { TierNotFoundError, TiersService } from './tiers.service';
 import { UserFeaturesOverridesService } from './userFeaturesOverride.service';
 import { UsersService } from './users.service';
 
+type ProductPrice = Awaited<ReturnType<StripeAdapter['getPricesByProductId']>>[number];
+
 interface Product {
   id: string;
   name: string;
+  prices: ProductPrice[];
 }
 
 export class ProductsService {
@@ -20,13 +23,22 @@ export class ProductsService {
     private readonly stripeAdapter: StripeAdapter,
   ) {}
 
-  async getAvailableProducts(type?: UserType): Promise<Product[]> {
+  /**
+   * Returns the products shown to customers with their prices in the requested currency, so a client can show
+   * the whole catalog with a single request. A product without prices cannot be bought, so it is left out.
+   */
+  async getAvailableProducts(type?: UserType, currency?: string): Promise<Product[]> {
     const products = await this.stripeAdapter.getProducts(type);
 
-    return products.map((product) => ({
-      id: product.id,
-      name: product.name,
-    }));
+    const productsWithPrices = await Promise.all(
+      products.map(async (product) => ({
+        id: product.id,
+        name: product.name,
+        prices: await this.stripeAdapter.getPricesByProductId(product.id, currency),
+      })),
+    );
+
+    return productsWithPrices.filter((product) => product.prices.length > 0);
   }
 
   async getPricesByProductId(productId: string, currency?: string) {
