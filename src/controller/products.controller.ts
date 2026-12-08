@@ -52,6 +52,7 @@ export function productsController({
     fastify.get<{
       Querystring: {
         type?: UserType;
+        currency?: string;
       };
     }>(
       '/available',
@@ -61,6 +62,7 @@ export function productsController({
             type: 'object',
             properties: {
               type: { type: 'string', enum: Object.values(UserType) },
+              currency: { type: 'string', enum: ALLOWED_CURRENCIES },
             },
           },
         },
@@ -73,9 +75,9 @@ export function productsController({
         },
       },
       async (request, reply) => {
-        const { type } = request.query;
+        const { type, currency } = request.query;
 
-        const availableProducts = await productsService.getAvailableProducts(type);
+        const availableProducts = await productsService.getAvailableProducts(type, currency);
 
         return reply.status(200).send(availableProducts);
       },

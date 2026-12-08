@@ -222,11 +222,23 @@ describe('Testing products endpoints', () => {
   });
 
   describe('Fetching the products shown to customers', () => {
-    test('When the products are requested without a session, then their id and name are returned', async () => {
-      const products = [
-        { id: 'prod_essential', name: 'Essential' },
-        { id: 'prod_premium', name: 'Premium' },
-      ];
+    const essentialPrice = {
+      id: 'price_essential_monthly',
+      productId: 'prod_essential',
+      planName: 'essential',
+      type: 'recurring' as const,
+      bytes: 1099511627776,
+      interval: 'month' as const,
+      intervalCount: 1,
+      commitmentPlan: true,
+      amount: 9.99,
+      currency: 'eur',
+      minimumSeats: undefined,
+      maximumSeats: undefined,
+    };
+
+    test('When the products are requested without a session, then each one is returned with its prices', async () => {
+      const products = [{ id: 'prod_essential', name: 'Essential', prices: [essentialPrice] }];
       const getProductsSpy = jest
         .spyOn(ProductsService.prototype, 'getAvailableProducts')
         .mockResolvedValueOnce(products);
@@ -234,23 +246,51 @@ describe('Testing products endpoints', () => {
       const response = await app.inject({ path: '/products/available', method: 'GET' });
 
       expect(response.statusCode).toBe(200);
-      expect(response.json()).toStrictEqual(products);
-      expect(getProductsSpy).toHaveBeenCalledWith(undefined);
+      expect(response.json()).toStrictEqual([
+        {
+          id: 'prod_essential',
+          name: 'Essential',
+          prices: [
+            {
+              id: 'price_essential_monthly',
+              productId: 'prod_essential',
+              planName: 'essential',
+              type: 'recurring',
+              bytes: 1099511627776,
+              interval: 'month',
+              intervalCount: 1,
+              commitmentPlan: true,
+              amount: 9.99,
+              currency: 'eur',
+            },
+          ],
+        },
+      ]);
+      expect(getProductsSpy).toHaveBeenCalledWith(undefined, undefined);
     });
 
-    test('When the products of a user type are requested, then only that type is fetched', async () => {
+    test('When the products of a user type are requested in a currency, then that type and currency are used', async () => {
       const getProductsSpy = jest.spyOn(ProductsService.prototype, 'getAvailableProducts').mockResolvedValueOnce([]);
 
-      const response = await app.inject({ path: '/products/available?type=business', method: 'GET' });
+      const response = await app.inject({ path: '/products/available?type=individual&currency=brl', method: 'GET' });
 
       expect(response.statusCode).toBe(200);
-      expect(getProductsSpy).toHaveBeenCalledWith(UserType.Business);
+      expect(getProductsSpy).toHaveBeenCalledWith(UserType.Individual, 'brl');
     });
 
     test('When the user type is not valid, then an error indicating so is returned', async () => {
       const getProductsSpy = jest.spyOn(ProductsService.prototype, 'getAvailableProducts');
 
       const response = await app.inject({ path: '/products/available?type=unknown', method: 'GET' });
+
+      expect(response.statusCode).toBe(400);
+      expect(getProductsSpy).not.toHaveBeenCalled();
+    });
+
+    test('When the currency is not supported, then an error indicating so is returned', async () => {
+      const getProductsSpy = jest.spyOn(ProductsService.prototype, 'getAvailableProducts');
+
+      const response = await app.inject({ path: '/products/available?currency=gbp', method: 'GET' });
 
       expect(response.statusCode).toBe(400);
       expect(getProductsSpy).not.toHaveBeenCalled();
