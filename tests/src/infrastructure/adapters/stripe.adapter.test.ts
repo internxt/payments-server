@@ -456,7 +456,7 @@ describe('Stripe Adapter', () => {
           planName: 'premium',
           type: 'one_time',
           bytes: 2199023255552,
-          interval: undefined,
+          interval: 'lifetime',
           intervalCount: undefined,
           commitmentPlan: false,
           amount: 435,
