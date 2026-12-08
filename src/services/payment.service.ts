@@ -49,6 +49,7 @@ import {
 import { SUBSCRIPTION_EARLY_CANCELLATION_KEY } from '../constants';
 import { Price } from '../infrastructure/domain/entities/price';
 import { calculateConsumerVatFromStandardRate, PriceTax } from '../core/taxes/VatRates';
+import { ProductPrice, ProductPriceWithTaxes } from '../types/products';
 
 interface TaxLocation {
   country: string;
@@ -1022,6 +1023,41 @@ export class PaymentService {
     const location = await this.getConsumerTaxLocation(customerId, postalCode, country);
 
     return location && calculateConsumerVatFromStandardRate(amount, location.country, location.postalCode);
+  }
+
+  async getPricesWithTaxes({
+    productId,
+    prices,
+    promoCodeName,
+    customerId,
+    country,
+    postalCode,
+  }: {
+    productId: string;
+    prices: ProductPrice[];
+    promoCodeName?: string;
+    customerId?: string;
+    country?: string;
+    postalCode?: string;
+  }): Promise<ProductPriceWithTaxes[]> {
+    const promoCode = promoCodeName ? await this.getPromoCodeByName(productId, promoCodeName) : undefined;
+    const taxLocation = this.stripeAdapter.shouldCalculateTax(country)
+      ? await this.getConsumerTaxLocation(customerId, postalCode, country)
+      : undefined;
+
+    return prices.map((price) => {
+      if (price.amount === undefined) return { ...price, tax: 0 };
+
+      const amount = Math.round(price.amount * 100);
+      const discount = promoCode?.amountOff ?? Math.floor((amount * (promoCode?.percentOff ?? 0)) / 100);
+      const discountedAmount = Math.max(0, amount - discount);
+      const priceTax =
+        taxLocation &&
+        calculateConsumerVatFromStandardRate(discountedAmount, taxLocation.country, taxLocation.postalCode);
+      const taxAmount = priceTax?.taxAmount ?? 0;
+
+      return { ...price, tax: taxAmount / 100, amountWithTax: (discountedAmount + taxAmount) / 100 };
+    });
   }
 
   private async getConsumerTaxLocation(

@@ -758,6 +758,79 @@ describe('Payments Service tests', () => {
     });
   });
 
+  describe('Final prices of a product', () => {
+    const monthlyPrice = {
+      id: 'price_monthly',
+      productId: 'prod_premium',
+      type: 'recurring' as const,
+      interval: 'month' as const,
+      commitmentPlan: true,
+      amount: 10,
+      currency: 'eur',
+    };
+
+    beforeEach(() => {
+      jest.spyOn(stripeAdapter, 'shouldCalculateTax').mockReturnValue(true);
+    });
+
+    test('When a logged in consumer has an address in an EU country, then the prices use the VAT of that address', async () => {
+      const customer = getCustomer({ address: { ...getCustomer().address!, country: 'DE' }, tax_exempt: 'none' });
+      jest.spyOn(stripe.customers, 'retrieve').mockResolvedValue(customer as Stripe.Response<Stripe.Customer>);
+
+      const [price] = await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [monthlyPrice],
+        customerId: customer.id,
+        country: 'FR',
+      });
+
+      expect(price).toStrictEqual({ ...monthlyPrice, tax: 1.9, amountWithTax: 11.9 });
+    });
+
+    test('When the customer is a business with a tax ID, then the prices have no tax', async () => {
+      const customer = getCustomer({
+        tax_exempt: 'none',
+        tax_ids: { object: 'list', data: [{ id: 'txi_1' } as Stripe.TaxId], has_more: false, url: '' },
+      });
+      jest.spyOn(stripe.customers, 'retrieve').mockResolvedValue(customer as Stripe.Response<Stripe.Customer>);
+
+      const [price] = await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [monthlyPrice],
+        customerId: customer.id,
+        country: 'ES',
+      });
+
+      expect(price).toStrictEqual({ ...monthlyPrice, tax: 0, amountWithTax: 10 });
+    });
+
+    test('When several prices are calculated for a logged in consumer, then the customer is read only once', async () => {
+      const customer = getCustomer({ tax_exempt: 'none' });
+      const retrieveSpy = jest
+        .spyOn(stripe.customers, 'retrieve')
+        .mockResolvedValue(customer as Stripe.Response<Stripe.Customer>);
+
+      await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [monthlyPrice, { ...monthlyPrice, id: 'price_yearly', interval: 'year', amount: 100 }],
+        customerId: customer.id,
+        country: 'ES',
+      });
+
+      expect(retrieveSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('When a price has no amount, then it is returned without a final amount', async () => {
+      const [price] = await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [{ ...monthlyPrice, amount: undefined }],
+        country: 'ES',
+      });
+
+      expect(price).toStrictEqual({ ...monthlyPrice, amount: undefined, tax: 0 });
+    });
+  });
+
   describe('Get Promotion Code', () => {
     describe('Get active promotion code by name', () => {
       it('When the promotion code is active, then it returns the correct promo code', async () => {

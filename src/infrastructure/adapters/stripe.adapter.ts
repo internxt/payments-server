@@ -45,6 +45,7 @@ export class StripeAdapter {
     );
   }
 
+  // TODO: extract all tax calculation outside this adapter
   shouldCalculateTax(country?: string | null): boolean {
     if (!country) return false;
 

@@ -5,12 +5,16 @@ import { setupAuth } from '../plugins/auth';
 import { type Dependencies } from '../dependencies';
 import { ALLOWED_CURRENCIES } from '../types/payment';
 import { UserType } from '../core/users/User';
+import { UserNotFoundError } from '../errors/PaymentErrors';
+import { ProductPrice } from '../types/products';
 
 export function productsController({
   productsService,
+  paymentService,
+  usersService,
   cacheService,
   config,
-}: Pick<Dependencies, 'productsService' | 'cacheService' | 'config'>) {
+}: Pick<Dependencies, 'productsService' | 'paymentService' | 'usersService' | 'cacheService' | 'config'>) {
   return async function (fastify: FastifyInstance) {
     await setupAuth(fastify, {
       secret: config.JWT_SECRET,
@@ -91,7 +95,10 @@ export function productsController({
       },
     );
 
-    fastify.get<{ Params: { productId: string }; Querystring: { currency?: string } }>(
+    fastify.get<{
+      Params: { productId: string };
+      Querystring: { currency?: string; country?: string; postalCode?: string; promoCodeName?: string };
+    }>(
       '/:productId/prices',
       {
         schema: {
@@ -106,6 +113,9 @@ export function productsController({
             type: 'object',
             properties: {
               currency: { type: 'string', enum: ALLOWED_CURRENCIES },
+              country: { type: 'string', pattern: '^[A-Za-z]{2}$' },
+              postalCode: { type: 'string', minLength: 1, maxLength: 16 },
+              promoCodeName: { type: 'string', minLength: 1, maxLength: 64 },
             },
           },
         },
@@ -114,22 +124,39 @@ export function productsController({
             max: 30,
             timeWindow: '1 minute',
           },
-          skipAuth: true,
+          allowAnonymous: true,
         },
       },
       async (request, reply) => {
         const { productId } = request.params;
-        const { currency } = request.query;
+        const { currency, country, postalCode, promoCodeName } = request.query;
 
+        let prices: ProductPrice[];
         const cachedPrices = await cacheService.getProductPrices(productId, currency);
         if (cachedPrices) {
-          return reply.status(200).send(cachedPrices);
+          prices = cachedPrices;
+        } else {
+          prices = await productsService.getPricesByProductId(productId, currency);
+          await cacheService.setProductPrices(productId, currency, prices);
         }
 
-        const prices = await productsService.getPricesByProductId(productId, currency);
-        await cacheService.setProductPrices(productId, currency, prices);
+        const userUuid = request.user?.payload?.uuid;
+        const user = userUuid
+          ? await usersService.findUserByUuid(userUuid).catch((err) => {
+              if (err instanceof UserNotFoundError) return null;
+              throw err;
+            })
+          : null;
+        const pricesWithTaxes = await paymentService.getPricesWithTaxes({
+          productId,
+          prices,
+          promoCodeName,
+          customerId: user?.customerId,
+          country,
+          postalCode,
+        });
 
-        return reply.status(200).send(prices);
+        return reply.status(200).send(pricesWithTaxes);
       },
     );
 

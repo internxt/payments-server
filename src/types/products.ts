@@ -23,3 +23,8 @@ export interface ProductPrice {
 export interface ProductWithPrices extends Product {
   prices: ProductPrice[];
 }
+
+export interface ProductPriceWithTaxes extends ProductPrice {
+  tax: number;
+  amountWithTax?: number;
+}

@@ -7,8 +7,10 @@ import { ProductsService } from '../../../src/services/products.service';
 import { Service } from '../../../src/core/users/Tier';
 import Logger from '../../../src/Logger';
 import CacheService from '../../../src/services/cache.service';
-import { NotFoundError } from '../../../src/errors/Errors';
+import { BadRequestError, NotFoundError } from '../../../src/errors/Errors';
 import { UserType } from '../../../src/core/users/User';
+import { PaymentService } from '../../../src/services/payment.service';
+import { StripeAdapter } from '../../../src/infrastructure/adapters/stripe.adapter';
 
 let app: FastifyInstance;
 
@@ -362,7 +364,9 @@ describe('Testing products endpoints', () => {
       const response = await app.inject({ path: '/products/prod_premium/prices?currency=usd', method: 'GET' });
 
       expect(response.statusCode).toBe(200);
-      expect(response.json()).toStrictEqual(JSON.parse(JSON.stringify([price])));
+      expect(response.json()).toStrictEqual(
+        JSON.parse(JSON.stringify([{ ...price, tax: 0, amountWithTax: price.amount }])),
+      );
       expect(CacheService.prototype.getProductPrices).toHaveBeenCalledWith('prod_premium', 'usd');
       expect(getPricesSpy).not.toHaveBeenCalled();
     });
@@ -394,6 +398,8 @@ describe('Testing products endpoints', () => {
           commitmentPlan: price.commitmentPlan,
           amount: price.amount,
           currency: price.currency,
+          tax: 0,
+          amountWithTax: price.amount,
         },
       ]);
       expect(getPricesSpy).toHaveBeenCalledWith('prod_premium', 'usd');
@@ -426,6 +432,122 @@ describe('Testing products endpoints', () => {
 
       expect(response.statusCode).toBe(404);
       expect(CacheService.prototype.setProductPrices).not.toHaveBeenCalled();
+    });
+
+    describe('Final price with taxes and promo code', () => {
+      const yearlyPrice = {
+        ...price,
+        id: 'price_premium_yearly',
+        interval: 'year' as const,
+        amount: 100,
+        currency: 'eur',
+      };
+      const monthlyPrice = { ...price, amount: 10, currency: 'eur' };
+
+      beforeEach(() => {
+        jest.spyOn(StripeAdapter.prototype, 'shouldCalculateTax').mockImplementation((country) => country === 'ES');
+        jest.spyOn(ProductsService.prototype, 'getPricesByProductId').mockResolvedValue([monthlyPrice, yearlyPrice]);
+      });
+
+      test('When the visitor is in a country with taxes, then every price includes that country VAT', async () => {
+        const response = await app.inject({
+          path: '/products/prod_premium/prices?currency=eur&country=ES',
+          method: 'GET',
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json().map(({ id, tax, amountWithTax }: any) => ({ id, tax, amountWithTax }))).toStrictEqual([
+          { id: monthlyPrice.id, tax: 2.1, amountWithTax: 12.1 },
+          { id: yearlyPrice.id, tax: 21, amountWithTax: 121 },
+        ]);
+      });
+
+      test('When the visitor is in a Spanish territory without VAT, then the prices have no tax', async () => {
+        const response = await app.inject({
+          path: '/products/prod_premium/prices?currency=eur&country=ES&postalCode=35001',
+          method: 'GET',
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json().map(({ tax, amountWithTax }: any) => ({ tax, amountWithTax }))).toStrictEqual([
+          { tax: 0, amountWithTax: 10 },
+          { tax: 0, amountWithTax: 100 },
+        ]);
+      });
+
+      test('When the visitor is in a country without taxes, then every price is the same with and without taxes', async () => {
+        const response = await app.inject({
+          path: '/products/prod_premium/prices?currency=eur&country=US',
+          method: 'GET',
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json().map(({ tax, amountWithTax }: any) => ({ tax, amountWithTax }))).toStrictEqual([
+          { tax: 0, amountWithTax: 10 },
+          { tax: 0, amountWithTax: 100 },
+        ]);
+      });
+
+      test('When a promo code with percent off is given, then the discount is applied to every price before the taxes', async () => {
+        const getPromoCodeSpy = jest.spyOn(PaymentService.prototype, 'getPromoCodeByName').mockResolvedValue({
+          promoCodeName: 'SUMMER20',
+          codeId: 'promo_id',
+          amountOff: null,
+          percentOff: 20,
+        });
+
+        const response = await app.inject({
+          path: '/products/prod_premium/prices?currency=eur&country=ES&promoCodeName=SUMMER20',
+          method: 'GET',
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json().map(({ tax, amountWithTax }: any) => ({ tax, amountWithTax }))).toStrictEqual([
+          { tax: 1.68, amountWithTax: 9.68 },
+          { tax: 16.8, amountWithTax: 96.8 },
+        ]);
+        expect(getPromoCodeSpy).toHaveBeenCalledTimes(1);
+        expect(getPromoCodeSpy).toHaveBeenCalledWith('prod_premium', 'SUMMER20');
+      });
+
+      test('When a promo code with amount off is given, then that amount is taken off every price', async () => {
+        jest.spyOn(PaymentService.prototype, 'getPromoCodeByName').mockResolvedValue({
+          promoCodeName: 'MINUS15',
+          codeId: 'promo_id',
+          amountOff: 1500,
+          percentOff: null,
+        });
+
+        const response = await app.inject({
+          path: '/products/prod_premium/prices?currency=eur&country=US&promoCodeName=MINUS15',
+          method: 'GET',
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json().map(({ amountWithTax }: any) => amountWithTax)).toStrictEqual([0, 85]);
+      });
+
+      test('When the promo code is not valid for the product, then an error indicating so is returned', async () => {
+        jest
+          .spyOn(PaymentService.prototype, 'getPromoCodeByName')
+          .mockRejectedValue(new BadRequestError('Promo code WRONG is not valid'));
+
+        const response = await app.inject({
+          path: '/products/prod_premium/prices?currency=eur&promoCodeName=WRONG',
+          method: 'GET',
+        });
+
+        expect(response.statusCode).toBe(400);
+      });
+
+      test('When the final prices are calculated, then only the prices without taxes are cached', async () => {
+        await app.inject({ path: '/products/prod_premium/prices?currency=eur&country=ES', method: 'GET' });
+
+        expect(CacheService.prototype.setProductPrices).toHaveBeenCalledWith('prod_premium', 'eur', [
+          monthlyPrice,
+          yearlyPrice,
+        ]);
+      });
     });
   });
 });
