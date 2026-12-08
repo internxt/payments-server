@@ -19,3 +19,7 @@ export interface ProductPrice {
   minimumSeats?: number;
   maximumSeats?: number;
 }
+
+export interface ProductWithPrices extends Product {
+  prices: ProductPrice[];
+}
