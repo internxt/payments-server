@@ -366,9 +366,17 @@ describe('Stripe Adapter', () => {
       custom_unit_amount: null,
       unit_amount_decimal: Stripe.Decimal.from(String(unitAmount)),
     });
+    const shownProduct = {
+      ...PRODUCT_BASE,
+      id: 'prod_premium',
+      active: true,
+      metadata: { show: '1' },
+    } as Stripe.Product;
+    const shownPrice = (params: Partial<Stripe.Price> = {}) =>
+      getPrice({ ...params, product: shownProduct, metadata: { show: '1', ...params.metadata } });
 
     test('When getting the prices of a product, then its active prices are returned with their billing terms', async () => {
-      const monthlyPrice = getPrice({
+      const monthlyPrice = shownPrice({
         product: 'prod_premium',
         type: 'recurring',
         metadata: { maxSpaceBytes: '2199023255552', name: 'premium', annualCommitment: 'true' },
@@ -381,7 +389,7 @@ describe('Stripe Adapter', () => {
         },
         currency_options: { eur: currencyOption(1999) },
       });
-      const threeYearsPrice = getPrice({
+      const threeYearsPrice = shownPrice({
         product: 'prod_premium',
         type: 'recurring',
         metadata: { maxSpaceBytes: '2199023255552', name: 'premium' },
@@ -394,7 +402,7 @@ describe('Stripe Adapter', () => {
         },
         currency_options: { eur: currencyOption(28999) },
       });
-      const lifetimePrice = getPrice({
+      const lifetimePrice = shownPrice({
         product: 'prod_premium',
         type: 'one_time',
         metadata: { maxSpaceBytes: '2199023255552', name: 'premium' },
@@ -410,7 +418,7 @@ describe('Stripe Adapter', () => {
       expect(listSpy).toHaveBeenCalledWith({
         product: 'prod_premium',
         active: true,
-        expand: ['data.currency_options'],
+        expand: ['data.currency_options', 'data.product'],
         limit: 100,
       });
       expect(prices).toStrictEqual([
@@ -459,8 +467,36 @@ describe('Stripe Adapter', () => {
       ]);
     });
 
+    test('When a price is not marked to be shown, then it is not returned', async () => {
+      const shown = shownPrice();
+      const hidden = shownPrice({ metadata: { show: '0' } });
+      jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [shown, hidden] } as any);
+
+      const prices = await stripeAdapter.getPricesByProductId('prod_premium', 'eur');
+
+      expect(prices.map((price) => price.id)).toStrictEqual([shown.id]);
+    });
+
+    test('When the product is not shown to customers, then none of its prices are returned', async () => {
+      const price = { ...shownPrice(), product: { ...shownProduct, metadata: {} } };
+      jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
+
+      const prices = await stripeAdapter.getPricesByProductId('prod_premium', 'eur');
+
+      expect(prices).toStrictEqual([]);
+    });
+
+    test('When the product is archived, then none of its prices are returned', async () => {
+      const price = { ...shownPrice(), product: { ...shownProduct, active: false } };
+      jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
+
+      const prices = await stripeAdapter.getPricesByProductId('prod_premium', 'eur');
+
+      expect(prices).toStrictEqual([]);
+    });
+
     test('When the requested currency is offered, then the amount is returned in that currency', async () => {
-      const price = getPrice({
+      const price = shownPrice({
         currency: 'eur',
         currency_options: { eur: currencyOption(1999), usd: currencyOption(2199) },
       });
@@ -473,7 +509,7 @@ describe('Stripe Adapter', () => {
     });
 
     test('When the requested currency is not offered, then the amount is returned in the price base currency', async () => {
-      const price = getPrice({ currency: 'eur', currency_options: { eur: currencyOption(1999) } });
+      const price = shownPrice({ currency: 'eur', currency_options: { eur: currencyOption(1999) } });
       jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
 
       const [fallbackPrice] = await stripeAdapter.getPricesByProductId('prod_premium', 'inr');
@@ -510,7 +546,7 @@ describe('Stripe Adapter', () => {
     });
 
     test('When a price is free, then its amount is zero', async () => {
-      const price = getPrice({ currency: 'eur', currency_options: { eur: currencyOption(0) } });
+      const price = shownPrice({ currency: 'eur', currency_options: { eur: currencyOption(0) } });
       jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
 
       const [freePrice] = await stripeAdapter.getPricesByProductId('prod_premium', 'eur');
@@ -519,7 +555,7 @@ describe('Stripe Adapter', () => {
     });
 
     test('When a price has no storage defined, then its bytes are left undefined', async () => {
-      const price = getPrice({ metadata: {} });
+      const price = shownPrice({ metadata: {} });
       jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
 
       const [priceWithoutStorage] = await stripeAdapter.getPricesByProductId('prod_premium', 'eur');
