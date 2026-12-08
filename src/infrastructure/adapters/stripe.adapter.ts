@@ -224,7 +224,7 @@ export class StripeAdapter {
         planName: price.metadata.name || undefined,
         type: price.type,
         bytes: maxSpaceBytes ? Number.parseInt(maxSpaceBytes) : undefined,
-        interval: price.recurring?.interval,
+        interval: this.getInterval(price.recurring?.interval),
         intervalCount: price.recurring?.interval_count,
         commitmentPlan: this.hasAnnualCommitment(price),
         amount: unitAmount == null ? undefined : unitAmount / 100,
