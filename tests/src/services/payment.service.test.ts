@@ -708,6 +708,20 @@ describe('Payments Service tests', () => {
       expect(tax).toStrictEqual({ taxAmount: 1900, amountTotal: 11900 });
     });
 
+    test('When the customer of a logged in user no longer exists, then the tax uses the given country', async () => {
+      jest.spyOn(stripe.customers, 'retrieve').mockRejectedValue(
+        new Stripe.errors.StripeInvalidRequestError({
+          type: 'invalid_request_error',
+          code: 'resource_missing',
+          message: "No such customer: 'cus_missing'",
+        }),
+      );
+
+      const tax = await paymentService.calculatePriceTax(amount, 'cus_missing', '75001', 'FR');
+
+      expect(tax).toStrictEqual({ taxAmount: 2000, amountTotal: 12000 });
+    });
+
     test('When the customer is a business with a tax ID, then no tax is returned', async () => {
       const customer = getCustomer({
         tax_exempt: 'none',
@@ -755,6 +769,284 @@ describe('Payments Service tests', () => {
       await paymentService.calculatePriceTax(amount, undefined, '75001', 'FR');
 
       expect(stripeTaxCalculation).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Final prices of a product', () => {
+    const monthlyPrice = {
+      id: 'price_monthly',
+      productId: 'prod_premium',
+      type: 'recurring' as const,
+      interval: 'month' as const,
+      commitmentPlan: true,
+      amount: 10,
+      currency: 'eur',
+    };
+
+    beforeEach(() => {
+      jest
+        .spyOn(stripeAdapter, 'shouldCalculateTax')
+        .mockImplementation((country) => ['ES', 'DE', 'FR'].includes(country ?? ''));
+    });
+
+    test('When the country has no tax registration, then the prices have no tax', async () => {
+      const [price] = await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [monthlyPrice],
+        country: 'IT',
+      });
+
+      expect(price).toStrictEqual({ ...monthlyPrice, tax: 0, amountWithTax: 10 });
+    });
+
+    test('When a logged in consumer sends a country without tax registration, then the prices use the VAT of their address', async () => {
+      const customer = getCustomer({ address: { ...getCustomer().address!, country: 'ES' }, tax_exempt: 'none' });
+      jest.spyOn(stripe.customers, 'retrieve').mockResolvedValue(customer as Stripe.Response<Stripe.Customer>);
+
+      const [price] = await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [monthlyPrice],
+        customerId: customer.id,
+        country: 'IT',
+      });
+
+      expect(price).toStrictEqual({ ...monthlyPrice, tax: 2.1, amountWithTax: 12.1 });
+    });
+
+    test('When a logged in consumer does not send a country, then the prices use the VAT of their address', async () => {
+      const customer = getCustomer({ address: { ...getCustomer().address!, country: 'ES' }, tax_exempt: 'none' });
+      jest.spyOn(stripe.customers, 'retrieve').mockResolvedValue(customer as Stripe.Response<Stripe.Customer>);
+
+      const [price] = await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [monthlyPrice],
+        customerId: customer.id,
+      });
+
+      expect(price).toStrictEqual({ ...monthlyPrice, tax: 2.1, amountWithTax: 12.1 });
+    });
+
+    test('When the customer of a logged in user no longer exists, then the prices use the VAT of the given country', async () => {
+      jest.spyOn(stripe.customers, 'retrieve').mockRejectedValue(
+        new Stripe.errors.StripeInvalidRequestError({
+          type: 'invalid_request_error',
+          code: 'resource_missing',
+          message: "No such customer: 'cus_missing'",
+        }),
+      );
+
+      const [price] = await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [monthlyPrice],
+        customerId: 'cus_missing',
+        country: 'ES',
+      });
+
+      expect(price).toStrictEqual({ ...monthlyPrice, tax: 2.1, amountWithTax: 12.1 });
+    });
+
+    test('When reading the customer fails for another reason, then the error is not hidden', async () => {
+      const stripeError = new Stripe.errors.StripeAPIError({ type: 'api_error', message: 'Stripe is down' });
+      jest.spyOn(stripe.customers, 'retrieve').mockRejectedValue(stripeError);
+
+      await expect(
+        paymentService.getPricesWithTaxes({
+          productId: 'prod_premium',
+          prices: [monthlyPrice],
+          customerId: 'cus_123',
+          country: 'ES',
+        }),
+      ).rejects.toThrow(stripeError);
+    });
+
+    test('When a logged in consumer has an address in an EU country, then the prices use the VAT of that address', async () => {
+      const customer = getCustomer({ address: { ...getCustomer().address!, country: 'DE' }, tax_exempt: 'none' });
+      jest.spyOn(stripe.customers, 'retrieve').mockResolvedValue(customer as Stripe.Response<Stripe.Customer>);
+
+      const [price] = await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [monthlyPrice],
+        customerId: customer.id,
+        country: 'FR',
+      });
+
+      expect(price).toStrictEqual({ ...monthlyPrice, tax: 1.9, amountWithTax: 11.9 });
+    });
+
+    test('When the customer is a business with a tax ID, then the prices have no tax', async () => {
+      const customer = getCustomer({
+        tax_exempt: 'none',
+        tax_ids: { object: 'list', data: [{ id: 'txi_1' } as Stripe.TaxId], has_more: false, url: '' },
+      });
+      jest.spyOn(stripe.customers, 'retrieve').mockResolvedValue(customer as Stripe.Response<Stripe.Customer>);
+
+      const [price] = await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [monthlyPrice],
+        customerId: customer.id,
+        country: 'ES',
+      });
+
+      expect(price).toStrictEqual({ ...monthlyPrice, tax: 0, amountWithTax: 10 });
+    });
+
+    test('When several prices are calculated for a logged in consumer, then the customer is read only once', async () => {
+      const customer = getCustomer({ tax_exempt: 'none' });
+      const retrieveSpy = jest
+        .spyOn(stripe.customers, 'retrieve')
+        .mockResolvedValue(customer as Stripe.Response<Stripe.Customer>);
+
+      await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [monthlyPrice, { ...monthlyPrice, id: 'price_yearly', interval: 'year', amount: 100 }],
+        customerId: customer.id,
+        country: 'ES',
+      });
+
+      expect(retrieveSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('When a price has no amount, then it is returned without a final amount', async () => {
+      const [price] = await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [{ ...monthlyPrice, amount: undefined }],
+        country: 'ES',
+      });
+
+      expect(price).toStrictEqual({ ...monthlyPrice, amount: undefined, tax: 0 });
+    });
+
+    describe('With a promo code', () => {
+      const cheapPrice = { ...monthlyPrice, amount: 0.99 };
+
+      const mockPromoCodeCoupon = (coupon: Partial<Stripe.Coupon>) => {
+        const promoCode = getPromoCode();
+        jest.spyOn(stripe.promotionCodes, 'list').mockResolvedValue({
+          data: [
+            {
+              ...promoCode,
+              promotion: {
+                type: 'coupon',
+                coupon: { ...(promoCode.promotion.coupon as Stripe.Coupon), applies_to: undefined, ...coupon },
+              },
+            },
+          ],
+        } as unknown as Stripe.Response<Stripe.ApiList<Stripe.PromotionCode>>);
+      };
+
+      test('When the percent off leaves a fraction of a cent, then the discount is rounded to the nearest cent like Stripe does', async () => {
+        mockPromoCodeCoupon({ percent_off: 33, amount_off: null, currency: null });
+
+        const [price] = await paymentService.getPricesWithTaxes({
+          productId: 'prod_premium',
+          prices: [cheapPrice],
+          promoCodeName: 'PERCENT33',
+          country: 'IT',
+        });
+
+        expect(price.amountWithTax).toBe(0.66);
+      });
+
+      test('When the percent off leaves exactly half a cent, then the discount is rounded up like Stripe does', async () => {
+        mockPromoCodeCoupon({ percent_off: 50, amount_off: null, currency: null });
+
+        const [price] = await paymentService.getPricesWithTaxes({
+          productId: 'prod_premium',
+          prices: [{ ...monthlyPrice, amount: 0.97 }],
+          promoCodeName: 'HALF',
+          country: 'IT',
+        });
+
+        expect(price.amountWithTax).toBe(0.48);
+      });
+
+      test('When the percent off has decimals and lands exactly on half a cent, then the discount is rounded up like Stripe does', async () => {
+        mockPromoCodeCoupon({ percent_off: 1.14, amount_off: null, currency: null });
+
+        const [price] = await paymentService.getPricesWithTaxes({
+          productId: 'prod_premium',
+          prices: [{ ...monthlyPrice, amount: 25 }],
+          promoCodeName: 'DECIMALS',
+          country: 'IT',
+        });
+
+        expect(price.amountWithTax).toBe(24.71);
+      });
+
+      test('When the prices come in different currencies, then each one gets the amount off of its own currency', async () => {
+        mockPromoCodeCoupon({
+          percent_off: null,
+          amount_off: 50,
+          currency: 'eur',
+          currency_options: { usd: { amount_off: 30 } },
+        });
+
+        const prices = await paymentService.getPricesWithTaxes({
+          productId: 'prod_premium',
+          prices: [cheapPrice, { ...cheapPrice, id: 'price_usd', currency: 'usd' }],
+          promoCodeName: 'MINUS50CENTS',
+          country: 'IT',
+        });
+
+        expect(prices.map(({ amountWithTax }) => amountWithTax)).toStrictEqual([0.49, 0.69]);
+      });
+
+      test('When the product has no prices and the promo code is not valid for it, then the promo code is still rejected', async () => {
+        mockPromoCodeCoupon({ applies_to: { products: ['prod_other'] } });
+
+        await expect(
+          paymentService.getPricesWithTaxes({
+            productId: 'prod_premium',
+            prices: [],
+            promoCodeName: 'OTHERPRODUCT',
+            country: 'IT',
+          }),
+        ).rejects.toThrow(BadRequestError);
+      });
+
+      test('When the amount off is in the currency of the prices, then that amount is taken off', async () => {
+        mockPromoCodeCoupon({ percent_off: null, amount_off: 50, currency: 'eur' });
+
+        const [price] = await paymentService.getPricesWithTaxes({
+          productId: 'prod_premium',
+          prices: [cheapPrice],
+          promoCodeName: 'MINUS50CENTS',
+          country: 'IT',
+        });
+
+        expect(price.amountWithTax).toBe(0.49);
+      });
+
+      test('When the amount off has its own amount for the currency of the prices, then that amount is taken off', async () => {
+        mockPromoCodeCoupon({
+          percent_off: null,
+          amount_off: 50,
+          currency: 'eur',
+          currency_options: { usd: { amount_off: 30 } },
+        });
+
+        const [price] = await paymentService.getPricesWithTaxes({
+          productId: 'prod_premium',
+          prices: [{ ...cheapPrice, currency: 'usd' }],
+          promoCodeName: 'MINUS50CENTS',
+          country: 'IT',
+        });
+
+        expect(price.amountWithTax).toBe(0.69);
+      });
+
+      test('When the amount off has no amount for the currency of the prices, then the promo code is rejected as Stripe would', async () => {
+        mockPromoCodeCoupon({ percent_off: null, amount_off: 50, currency: 'eur' });
+
+        await expect(
+          paymentService.getPricesWithTaxes({
+            productId: 'prod_premium',
+            prices: [{ ...cheapPrice, currency: 'usd' }],
+            promoCodeName: 'EUROSONLY',
+            country: 'IT',
+          }),
+        ).rejects.toThrow(BadRequestError);
+      });
     });
   });
 
@@ -829,9 +1121,11 @@ describe('Payments Service tests', () => {
         }) as any);
 
         await expect(
-          paymentService.getPromoCodeByName(mockedPrice.product as string, mockedPromoCode.code),
+          paymentService.getPromoCodeByName(mockedPrice.product as string, mockedPromoCode.code, 'eur'),
         ).rejects.toThrow(BadRequestError);
-        await expect(paymentService.getPromoCodeByName('other_product', mockedPromoCode.code)).resolves.toStrictEqual({
+        await expect(
+          paymentService.getPromoCodeByName('other_product', mockedPromoCode.code, 'eur'),
+        ).resolves.toStrictEqual({
           promoCodeName: mockedPromoCode.code,
           codeId: mockedPromoCode.id,
           amountOff: coupon.amount_off,
@@ -848,6 +1142,7 @@ describe('Payments Service tests', () => {
         const promoCodeByName = await paymentService.getPromoCodeByName(
           mockedPrice.product as string,
           mockedPromoCode.code,
+          'eur',
         );
 
         expect(promoCodeByName).toStrictEqual({
@@ -866,6 +1161,7 @@ describe('Payments Service tests', () => {
         const promoCodeByName = await paymentService.getPromoCodeByName(
           mockedPrice.product as string,
           mockedPromoCode.code,
+          'eur',
         );
 
         expect(promoCodeByName).toStrictEqual({
@@ -884,7 +1180,7 @@ describe('Payments Service tests', () => {
         (mockedPromoCode.promotion.coupon as Stripe.Coupon).applies_to = { products: ['other_product'] };
 
         await expect(
-          paymentService.getPromoCodeByName(mockedPrice.product as string, mockedPromoCode.code),
+          paymentService.getPromoCodeByName(mockedPrice.product as string, mockedPromoCode.code, 'eur'),
         ).rejects.toThrow(BadRequestError);
       });
     });

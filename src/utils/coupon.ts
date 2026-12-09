@@ -28,3 +28,18 @@ export function getDiscountCouponId(
 
   return typeof coupon === 'string' ? coupon : coupon?.id;
 }
+
+export function getCouponAmountOff(coupon: Stripe.Coupon, currency: string): Stripe.Coupon['amount_off'] | undefined {
+  if (coupon.amount_off === null) return null;
+
+  const normalizedCurrency = currency.toLowerCase();
+  if (coupon.currency === normalizedCurrency) return coupon.amount_off;
+
+  return coupon.currency_options?.[normalizedCurrency]?.amount_off;
+}
+
+export function getPercentDiscount(amount: number, percentOff: number): number {
+  const percentOffInHundredths = Math.round(percentOff * 100);
+
+  return Math.round((amount * percentOffInHundredths) / 10000);
+}

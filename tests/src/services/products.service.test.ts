@@ -1,11 +1,14 @@
 import { Service } from '../../../src/core/users/Tier';
 import { UserNotFoundError } from '../../../src/errors/PaymentErrors';
+import { NotFoundError } from '../../../src/errors/Errors';
+import { UserType } from '../../../src/core/users/User';
 import { TierNotFoundError } from '../../../src/services/tiers.service';
-import { getUser, newTier } from '../fixtures';
+import { getProduct, getUser, newTier } from '../fixtures';
 import { createTestServices } from '../helpers/services-factory';
 
 describe('Products Service Tests', () => {
-  const { productsService, usersService, tiersService, userFeaturesOverridesService } = createTestServices();
+  const { productsService, usersService, tiersService, userFeaturesOverridesService, stripeAdapter } =
+    createTestServices();
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -360,6 +363,99 @@ describe('Products Service Tests', () => {
       expect(userTier.productId).toBe('free');
       expect(userTier.featuresPerService[Service.Antivirus].enabled).toBeTruthy();
       expect(userTier.featuresPerService[Service.Backups].enabled).toBeTruthy();
+    });
+  });
+
+  describe('Getting the available products', () => {
+    const priceOf = (productId: string, currency = 'eur') => ({
+      id: `price_${productId}`,
+      productId,
+      planName: 'premium',
+      type: 'recurring' as const,
+      bytes: 2199023255552,
+      interval: 'month' as const,
+      intervalCount: 1,
+      commitmentPlan: true,
+      amount: 12.99,
+      currency,
+      minimumSeats: undefined,
+      maximumSeats: undefined,
+    });
+
+    it('When getting the available products, then each one is returned with its id, name and prices', async () => {
+      const product = getProduct({ params: { name: 'Premium' } });
+      jest.spyOn(stripeAdapter, 'getProducts').mockResolvedValue([product]);
+      jest.spyOn(stripeAdapter, 'getPricesByProductId').mockResolvedValue([priceOf(product.id)]);
+
+      const products = await productsService.getAvailableProducts();
+
+      expect(products).toStrictEqual([{ id: product.id, name: 'Premium', prices: [priceOf(product.id)] }]);
+    });
+
+    it('When getting the available products of a user type in a currency, then the type filters them and the prices come in that currency', async () => {
+      const product = getProduct({ params: { name: 'Premium' } });
+      const getProductsSpy = jest.spyOn(stripeAdapter, 'getProducts').mockResolvedValue([product]);
+      const getPricesSpy = jest
+        .spyOn(stripeAdapter, 'getPricesByProductId')
+        .mockResolvedValue([priceOf(product.id, 'brl')]);
+
+      const products = await productsService.getAvailableProducts(UserType.Individual, 'brl');
+
+      expect(getProductsSpy).toHaveBeenCalledWith(UserType.Individual);
+      expect(getPricesSpy).toHaveBeenCalledWith(product.id, 'brl');
+      expect(products[0].prices[0].currency).toBe('brl');
+    });
+
+    it('When a product has no prices, then it is not returned', async () => {
+      const productWithPrices = getProduct({ params: { id: 'prod_with_prices', name: 'Premium' } });
+      const productWithoutPrices = getProduct({ params: { id: 'prod_without_prices', name: 'Old' } });
+      jest.spyOn(stripeAdapter, 'getProducts').mockResolvedValue([productWithPrices, productWithoutPrices]);
+      jest
+        .spyOn(stripeAdapter, 'getPricesByProductId')
+        .mockImplementation(async (productId) => (productId === 'prod_with_prices' ? [priceOf(productId)] : []));
+
+      const products = await productsService.getAvailableProducts();
+
+      expect(products.map((product) => product.id)).toStrictEqual(['prod_with_prices']);
+    });
+
+    it('When the prices of a product cannot be fetched, then the error is thrown', async () => {
+      const product = getProduct({ params: { name: 'Premium' } });
+      jest.spyOn(stripeAdapter, 'getProducts').mockResolvedValue([product]);
+      jest.spyOn(stripeAdapter, 'getPricesByProductId').mockRejectedValue(new Error('Stripe unavailable'));
+
+      await expect(productsService.getAvailableProducts()).rejects.toThrow('Stripe unavailable');
+    });
+  });
+
+  describe('Getting the prices of a product', () => {
+    it('When the product has prices, then they are returned in the requested currency', async () => {
+      const price = {
+        id: 'price_premium_monthly',
+        productId: 'prod_premium',
+        planName: 'premium',
+        type: 'recurring' as const,
+        bytes: 2199023255552,
+        interval: 'month' as const,
+        intervalCount: 1,
+        commitmentPlan: true,
+        amount: 21.99,
+        currency: 'usd',
+        minimumSeats: undefined,
+        maximumSeats: undefined,
+      };
+      const getPricesSpy = jest.spyOn(stripeAdapter, 'getPricesByProductId').mockResolvedValue([price]);
+
+      const prices = await productsService.getPricesByProductId('prod_premium', 'usd');
+
+      expect(prices).toStrictEqual([price]);
+      expect(getPricesSpy).toHaveBeenCalledWith('prod_premium', 'usd');
+    });
+
+    it('When the product has no prices, then an error indicating so is thrown', async () => {
+      jest.spyOn(stripeAdapter, 'getPricesByProductId').mockResolvedValue([]);
+
+      await expect(productsService.getPricesByProductId('prod_unknown')).rejects.toThrow(NotFoundError);
     });
   });
 });

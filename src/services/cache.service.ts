@@ -4,6 +4,7 @@ import { type AppConfig } from '../config';
 import { Tier } from '../core/users/Tier';
 import Logger from '../Logger';
 import { CONFIRMATION_TOKEN_MAX_AGE_IN_MINUTES } from '../constants';
+import { ProductPrice, ProductWithPrices } from '../types/products';
 
 const FIFTEEN_MINS_EXPIRATION_IN_SECONDS = 15 * 60;
 const FOUR_HOURS_EXPIRATION_IN_SECONDS = 4 * 60 * 60;
@@ -43,6 +44,14 @@ export default class CacheService {
 
   private buildUserTierKey(userUuid: string): string {
     return `user-tier-${userUuid}`;
+  }
+
+  private buildAvailableProductsKey(type?: UserType, currency?: string): string {
+    return `available-products-${type ?? 'all'}-${currency ?? 'default'}`;
+  }
+
+  private buildProductPricesKey(productId: string, currency?: string): string {
+    return `product-prices-${productId}-${currency ?? 'default'}`;
   }
 
   private buildUsedConfirmationTokenKey(confirmationTokenId: string): string {
@@ -105,6 +114,26 @@ export default class CacheService {
     return JSON.parse(cachedUserTier) as Tier;
   }
 
+  async getAvailableProducts(type?: UserType, currency?: string): Promise<ProductWithPrices[] | null> {
+    const cachedProducts = await this.safeAwait(this.redis.get(this.buildAvailableProductsKey(type, currency)));
+
+    if (!cachedProducts) {
+      return null;
+    }
+
+    return JSON.parse(cachedProducts) as ProductWithPrices[];
+  }
+
+  async getProductPrices(productId: string, currency?: string): Promise<ProductPrice[] | null> {
+    const cachedPrices = await this.safeAwait(this.redis.get(this.buildProductPricesKey(productId, currency)));
+
+    if (!cachedPrices) {
+      return null;
+    }
+
+    return JSON.parse(cachedPrices) as ProductPrice[];
+  }
+
   async setSubscription(customerId: string, userType: UserType, subscription: UserSubscription): Promise<void> {
     await this.safeAwait(
       this.redis.set(
@@ -123,6 +152,32 @@ export default class CacheService {
         JSON.stringify(promoCodes),
         'EX',
         FOUR_HOURS_EXPIRATION_IN_SECONDS,
+      ),
+    );
+  }
+
+  async setAvailableProducts(
+    type: UserType | undefined,
+    currency: string | undefined,
+    products: ProductWithPrices[],
+  ): Promise<void> {
+    await this.safeAwait(
+      this.redis.set(
+        this.buildAvailableProductsKey(type, currency),
+        JSON.stringify(products),
+        'EX',
+        FIFTEEN_MINS_EXPIRATION_IN_SECONDS,
+      ),
+    );
+  }
+
+  async setProductPrices(productId: string, currency: string | undefined, prices: ProductPrice[]): Promise<void> {
+    await this.safeAwait(
+      this.redis.set(
+        this.buildProductPricesKey(productId, currency),
+        JSON.stringify(prices),
+        'EX',
+        FIFTEEN_MINS_EXPIRATION_IN_SECONDS,
       ),
     );
   }

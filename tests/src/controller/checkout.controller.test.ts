@@ -5,6 +5,7 @@ import {
   getCustomer,
   getInvoice,
   getPrice,
+  getPromoCode,
   getUser,
   getValidAuthToken,
   getValidUserToken,
@@ -1248,7 +1249,7 @@ describe('Checkout controller', () => {
           percentOff: 20,
           codeId: 'promo_code_id',
         };
-        const discount = Math.floor(mockedPrice.amount * (promoCode.percentOff / 100));
+        const discount = Math.round(mockedPrice.amount * (promoCode.percentOff / 100));
         const discountedAmount = mockedPrice.amount - discount;
         const taxes = spanishVatFor(discountedAmount);
 
@@ -1277,6 +1278,54 @@ describe('Checkout controller', () => {
             decimalAmountWithTax: taxes.amount_total / 100,
           },
         });
+      });
+
+      test('When the percent off leaves a fraction of a cent, then the discount is rounded to the nearest cent like Stripe does', async () => {
+        const mockedPrice = getPriceEntity({ amount: 99, decimalAmount: 0.99, currency: 'eur' });
+        const taxes = spanishVatFor(66);
+        jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(mockedPrice);
+        jest.spyOn(PaymentService.prototype, 'getPromoCodeByName').mockResolvedValue({
+          promoCodeName: 'PERCENT33',
+          amountOff: null,
+          percentOff: 33,
+          codeId: 'promo_code_id',
+        });
+
+        const response = await app.inject({
+          path: '/checkout/price-by-id',
+          query: { priceId: mockedPrice.id, promoCodeName: 'PERCENT33', ...spanishLocation },
+          method: 'GET',
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json().taxes.amountWithTax).toBe(taxes.amount_total);
+      });
+
+      test('When the amount off has no amount for the currency of the price, then the promo code is rejected as Stripe would', async () => {
+        const mockedPrice = getPriceEntity({ currency: 'usd' });
+        const promoCode = getPromoCode();
+        jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(mockedPrice);
+        jest.spyOn(PaymentService.prototype, 'getPromoCode').mockResolvedValue({
+          ...promoCode,
+          promotion: {
+            type: 'coupon',
+            coupon: {
+              ...(promoCode.promotion.coupon as Stripe.Coupon),
+              applies_to: undefined,
+              percent_off: null,
+              amount_off: 500,
+              currency: 'eur',
+            },
+          },
+        });
+
+        const response = await app.inject({
+          path: '/checkout/price-by-id',
+          query: { priceId: mockedPrice.id, promoCodeName: promoCode.code, ...spanishLocation },
+          method: 'GET',
+        });
+
+        expect(response.statusCode).toBe(400);
       });
 
       test('When the user provides a promo code with a discount that is more than the product price, then the price should be 0 instead of a negative price', async () => {

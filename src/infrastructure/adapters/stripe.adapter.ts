@@ -1,4 +1,5 @@
 import Stripe from 'stripe';
+import { ProductPrice } from '../../types/products';
 
 import { InvalidConfirmationTokenError, UserNotFoundError } from '../../errors/PaymentErrors';
 import { Customer, CreateCustomerParams, UpdateCustomerParams } from '../domain/entities/customer';
@@ -44,6 +45,7 @@ export class StripeAdapter {
     );
   }
 
+  // TODO: extract all tax calculation outside this adapter
   shouldCalculateTax(country?: string | null): boolean {
     if (!country) return false;
 
@@ -172,6 +174,68 @@ export class StripeAdapter {
   async retrievePaymentMethod(paymentMethodId: PaymentMethod['id']): Promise<PaymentMethod> {
     const paymentMethods = await this.provider.paymentMethods.retrieve(paymentMethodId, {});
     return PaymentMethod.toDomain(paymentMethods);
+  }
+
+  async getProducts(type?: UserType) {
+    const typeFilter = type ? ` AND metadata['type']:'${type}'` : '';
+    const query = `active:'true' AND metadata['show']:'1'${typeFilter}`;
+
+    const products = await this.provider.products.search({
+      query,
+      limit: 20,
+    });
+
+    return products.data;
+  }
+
+  /**
+   * Returns the prices shown to customers for a product: only the prices marked to be shown, and only while the
+   * product itself is active and shown. A hidden or archived product has no prices to show.
+   */
+  async getPricesByProductId(productId: string, currency: string = 'eur'): Promise<ProductPrice[]> {
+    const prices = await this.provider.prices
+      .list({
+        product: productId,
+        active: true,
+        expand: ['data.currency_options', 'data.product'],
+        limit: 100,
+      })
+      .catch((error) => {
+        const isUnknownProduct =
+          error instanceof Stripe.errors.StripeInvalidRequestError &&
+          error.code === 'resource_missing' &&
+          error.param === 'product';
+        if (isUnknownProduct) return { data: [] as Stripe.Price[] };
+        throw error;
+      });
+
+    const shownPrices = prices.data.filter((price) => {
+      const product = price.product as Stripe.Product;
+      return price.metadata.show === '1' && product.active && product.metadata.show === '1';
+    });
+
+    const formattedPrices = shownPrices.map((price) => {
+      const businessSeats = this.getBusinessSeats(price);
+      const priceCurrency = price.currency_options?.[currency] ? currency : price.currency;
+      const unitAmount = price.currency_options?.[priceCurrency]?.unit_amount;
+      const maxSpaceBytes = price.metadata.maxSpaceBytes;
+
+      return {
+        id: price.id,
+        productId: (price.product as Stripe.Product).id,
+        planName: price.metadata.name || undefined,
+        type: price.type,
+        bytes: maxSpaceBytes ? Number.parseInt(maxSpaceBytes) : undefined,
+        interval: this.getInterval(price.recurring?.interval),
+        intervalCount: price.recurring?.interval_count,
+        commitmentPlan: this.hasAnnualCommitment(price),
+        amount: unitAmount == null ? undefined : unitAmount / 100,
+        currency: priceCurrency,
+        ...businessSeats,
+      };
+    });
+
+    return formattedPrices;
   }
 
   async getPrices(currency: string = 'eur'): Promise<Price[]> {

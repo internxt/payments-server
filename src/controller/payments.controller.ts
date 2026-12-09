@@ -16,8 +16,7 @@ import { InvalidLicenseCodeError } from '../errors/LicenseCodeErrors';
 import { getPromotionCodeCoupon } from '../utils/coupon';
 import { type Dependencies } from '../dependencies';
 import Logger from '../Logger';
-
-const allowedCurrency = ['eur', 'usd', 'inr', 'brl'];
+import { ALLOWED_CURRENCIES } from '../types/payment';
 
 export function paymentsController({
   paymentService,
@@ -399,7 +398,7 @@ export function paymentsController({
       if (!currency) {
         currencyValue = 'eur';
       } else {
-        const validatedCurrency = allowedCurrency.includes(currency.toLowerCase());
+        const validatedCurrency = ALLOWED_CURRENCIES.includes(currency.toLowerCase());
         if (!validatedCurrency) {
           return { currencyValue: '', isError: true, errorMessage: 'Bad request' };
         } else {

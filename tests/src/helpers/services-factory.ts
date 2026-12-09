@@ -141,7 +141,7 @@ export const createTestServices = (overrides: TestServiceOverrides = {}): TestSe
     usersService,
     repositories.userFeatureOverridesRepository,
   );
-  const productsService = new ProductsService(tiersService, usersService, userFeaturesOverridesService);
+  const productsService = new ProductsService(tiersService, usersService, userFeaturesOverridesService, stripeAdapter);
   const klaviyoTrackingService = new KlaviyoTrackingService(config);
 
   return {

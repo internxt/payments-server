@@ -212,6 +212,72 @@ describe('Cache Service', () => {
     });
   });
 
+  describe('Products shown to customers', () => {
+    const products = [
+      {
+        id: 'prod_premium',
+        name: 'Premium',
+        prices: [
+          {
+            id: 'price_premium_monthly',
+            productId: 'prod_premium',
+            type: 'recurring' as const,
+            commitmentPlan: true,
+            amount: 21.99,
+            currency: 'usd',
+          },
+        ],
+      },
+    ];
+
+    test('When the products of a user type are cached in a currency, then they are fetched for that type and currency only', async () => {
+      await cacheService.setAvailableProducts(UserType.Individual, 'usd', products);
+
+      const individualUsdProducts = await cacheService.getAvailableProducts(UserType.Individual, 'usd');
+      const individualEurProducts = await cacheService.getAvailableProducts(UserType.Individual, 'eur');
+      const businessUsdProducts = await cacheService.getAvailableProducts(UserType.Business, 'usd');
+
+      expect(individualUsdProducts).toStrictEqual(products);
+      expect(individualEurProducts).toBeNull();
+      expect(businessUsdProducts).toBeNull();
+    });
+
+    test('When the products are cached without a type or currency, then they are fetched without them', async () => {
+      await cacheService.setAvailableProducts(undefined, undefined, products);
+
+      const allProducts = await cacheService.getAvailableProducts();
+
+      expect(allProducts).toStrictEqual(products);
+    });
+  });
+
+  describe('Prices of a product', () => {
+    const prices = [
+      {
+        id: 'price_premium_monthly',
+        productId: 'prod_premium',
+        planName: 'premium',
+        type: 'recurring' as const,
+        bytes: 2199023255552,
+        interval: 'month' as const,
+        intervalCount: 1,
+        commitmentPlan: true,
+        amount: 21.99,
+        currency: 'usd',
+      },
+    ];
+
+    test('When the prices of a product are cached, then they are fetched for that currency only', async () => {
+      await cacheService.setProductPrices('prod_premium', 'usd', prices);
+
+      const usdPrices = await cacheService.getProductPrices('prod_premium', 'usd');
+      const eurPrices = await cacheService.getProductPrices('prod_premium', 'eur');
+
+      expect(usdPrices).toStrictEqual(prices);
+      expect(eurPrices).toBeNull();
+    });
+  });
+
   describe('Single use of payment confirmation tokens', () => {
     test('When a confirmation token is used for the first time, then it is accepted', async () => {
       await expect(cacheService.markConfirmationTokenAsUsed('ctoken_first_use')).resolves.toBe(true);

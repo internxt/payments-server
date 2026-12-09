@@ -13,3 +13,5 @@ export interface PromotionCode {
   amountOff: Stripe.Coupon['amount_off'];
   percentOff: Stripe.Coupon['percent_off'];
 }
+
+export const ALLOWED_CURRENCIES = ['eur', 'usd', 'inr', 'brl'];

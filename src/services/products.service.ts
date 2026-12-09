@@ -1,6 +1,9 @@
 import { Service, Tier } from '../core/users/Tier';
-import { User } from '../core/users/User';
+import { User, UserType } from '../core/users/User';
+import { StripeAdapter } from '../infrastructure/adapters/stripe.adapter';
+import { ProductPrice, ProductWithPrices } from '../types/products';
 import { UserNotFoundError } from '../errors/PaymentErrors';
+import { NotFoundError } from '../errors/Errors';
 import { TierNotFoundError, TiersService } from './tiers.service';
 import { UserFeaturesOverridesService } from './userFeaturesOverride.service';
 import { UsersService } from './users.service';
@@ -10,7 +13,36 @@ export class ProductsService {
     private readonly tiersService: TiersService,
     private readonly usersService: UsersService,
     private readonly userFeatureOverridesService: UserFeaturesOverridesService,
+    private readonly stripeAdapter: StripeAdapter,
   ) {}
+
+  /**
+   * Returns the products shown to customers with their prices in the requested currency, so a client can show
+   * the whole catalog with a single request. A product without prices cannot be bought, so it is left out.
+   */
+  async getAvailableProducts(type?: UserType, currency?: string): Promise<ProductWithPrices[]> {
+    const products = await this.stripeAdapter.getProducts(type);
+
+    const productsWithPrices = await Promise.all(
+      products.map(async (product) => ({
+        id: product.id,
+        name: product.name,
+        prices: await this.stripeAdapter.getPricesByProductId(product.id, currency),
+      })),
+    );
+
+    return productsWithPrices.filter((product) => product.prices.length > 0);
+  }
+
+  async getPricesByProductId(productId: string, currency?: string): Promise<ProductPrice[]> {
+    const prices = await this.stripeAdapter.getPricesByProductId(productId, currency);
+
+    if (prices.length === 0) {
+      throw new NotFoundError(`No prices found for product ${productId}`);
+    }
+
+    return prices;
+  }
 
   private async collectAllAvailableTiers(userUuid: string, ownersId?: string[]): Promise<Tier[]> {
     const availableTiers: Tier[] = [];

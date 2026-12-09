@@ -23,7 +23,12 @@ import {
 import { normalizeForStripe } from '../utils/currency';
 import { getPaymentMethodTypes } from '../utils/paymentMethods';
 import { getInvoicePriceId, getInvoiceProductId } from '../utils/invoice';
-import { getPromotionCodeCoupon, getPromotionCodeCouponId } from '../utils/coupon';
+import {
+  getCouponAmountOff,
+  getPercentDiscount,
+  getPromotionCodeCoupon,
+  getPromotionCodeCouponId,
+} from '../utils/coupon';
 import { LicenseCode } from '../core/users/LicenseCode';
 import {
   CustomerId,
@@ -49,6 +54,7 @@ import {
 import { SUBSCRIPTION_EARLY_CANCELLATION_KEY } from '../constants';
 import { Price } from '../infrastructure/domain/entities/price';
 import { calculateConsumerVatFromStandardRate, PriceTax } from '../core/taxes/VatRates';
+import { ProductPrice, ProductPriceWithTaxes } from '../types/products';
 
 interface TaxLocation {
   country: string;
@@ -1013,6 +1019,7 @@ export class PaymentService {
     };
   }
 
+  // TODO: remove postal code as it is no longer needed
   async calculatePriceTax(
     amount: number,
     customerId?: string,
@@ -1024,6 +1031,38 @@ export class PaymentService {
     return location && calculateConsumerVatFromStandardRate(amount, location.country, location.postalCode);
   }
 
+  async getPricesWithTaxes({
+    productId,
+    prices,
+    promoCodeName,
+    customerId,
+    country,
+  }: {
+    productId: string;
+    prices: ProductPrice[];
+    promoCodeName?: string;
+    customerId?: string;
+    country?: string;
+  }): Promise<ProductPriceWithTaxes[]> {
+    const promotion = promoCodeName ? await this.getProductPromotion(productId, promoCodeName) : undefined;
+    const location = await this.getConsumerTaxLocation(customerId, undefined, country);
+    const taxLocation = location && this.stripeAdapter.shouldCalculateTax(location.country) ? location : undefined;
+
+    return prices.map((price) => {
+      if (price.amount === undefined) return { ...price, tax: 0 };
+
+      const amount = Math.round(price.amount * 100);
+      const discount = promotion ? this.getCouponDiscount(promotion, amount, price.currency) : 0;
+      const discountedAmount = Math.max(0, amount - discount);
+      const priceTax =
+        taxLocation &&
+        calculateConsumerVatFromStandardRate(discountedAmount, taxLocation.country, taxLocation.postalCode);
+      const taxAmount = priceTax?.taxAmount ?? 0;
+
+      return { ...price, tax: taxAmount / 100, amountWithTax: (discountedAmount + taxAmount) / 100 };
+    });
+  }
+
   private async getConsumerTaxLocation(
     customerId?: string,
     postalCode?: string,
@@ -1033,7 +1072,16 @@ export class PaymentService {
       return country ? { country, postalCode } : undefined;
     }
 
-    const customer = await this.provider.customers.retrieve(customerId, { expand: ['tax_ids'] });
+    const customer = await this.provider.customers.retrieve(customerId, { expand: ['tax_ids'] }).catch((error) => {
+      const isUnknownCustomer =
+        error instanceof Stripe.errors.StripeInvalidRequestError && error.code === 'resource_missing';
+      if (isUnknownCustomer) return undefined;
+
+      throw error;
+    });
+
+    if (!customer) return country ? { country, postalCode } : undefined;
+
     const isTaxableConsumer = !customer.deleted && customer.tax_exempt === 'none' && !customer.tax_ids?.data.length;
 
     if (!isTaxableConsumer || !customer.address?.country) return undefined;
@@ -1057,7 +1105,7 @@ export class PaymentService {
       active: true,
       code: promoCodeName,
       coupon: couponId,
-      expand: ['data.promotion.coupon.applies_to'],
+      expand: ['data.promotion.coupon.applies_to', 'data.promotion.coupon.currency_options'],
     });
 
     if (!promotionCodes || promotionCodes.length === 0) {
@@ -1078,7 +1126,25 @@ export class PaymentService {
    * @param promoCodeName - The name of the promotion code
    * @returns The promotion code object
    */
-  async getPromoCodeByName(product: string, promoCodeName: Stripe.PromotionCode['code']): Promise<PromotionCode> {
+  async getPromoCodeByName(
+    product: string,
+    promoCodeName: Stripe.PromotionCode['code'],
+    currency: string,
+  ): Promise<PromotionCode> {
+    const promotion = await this.getProductPromotion(product, promoCodeName);
+
+    return {
+      promoCodeName,
+      codeId: promotion.promoCode.id,
+      amountOff: this.getCouponAmountOffFor(promotion, currency),
+      percentOff: promotion.coupon.percent_off,
+    };
+  }
+
+  private async getProductPromotion(
+    product: string,
+    promoCodeName: Stripe.PromotionCode['code'],
+  ): Promise<{ promoCode: Stripe.PromotionCode; coupon: Stripe.Coupon }> {
     const promoCode = await this.getPromoCode({ promoCodeName });
     const coupon = getPromotionCodeCoupon(promoCode);
 
@@ -1090,12 +1156,30 @@ export class PaymentService {
       throw new BadRequestError(`Promo code ${promoCodeName} is not valid`);
     }
 
-    return {
-      promoCodeName,
-      codeId: promoCode.id,
-      amountOff: coupon.amount_off,
-      percentOff: coupon.percent_off,
-    };
+    return { promoCode, coupon };
+  }
+
+  private getCouponAmountOffFor(
+    { promoCode, coupon }: { promoCode: Stripe.PromotionCode; coupon: Stripe.Coupon },
+    currency: string,
+  ): Stripe.Coupon['amount_off'] {
+    const amountOff = getCouponAmountOff(coupon, currency);
+    if (amountOff === undefined) {
+      throw new BadRequestError(`Promo code ${promoCode.code} is not valid for ${currency}`);
+    }
+
+    return amountOff;
+  }
+
+  private getCouponDiscount(
+    promotion: { promoCode: Stripe.PromotionCode; coupon: Stripe.Coupon },
+    amount: number,
+    currency: string,
+  ): number {
+    const amountOff = this.getCouponAmountOffFor(promotion, currency);
+    if (amountOff !== null) return amountOff;
+
+    return promotion.coupon.percent_off ? getPercentDiscount(amount, promotion.coupon.percent_off) : 0;
   }
 
   async getPromotionCodeByName(priceId: string, promoCodeName: Stripe.PromotionCode['code']): Promise<PromotionCode> {

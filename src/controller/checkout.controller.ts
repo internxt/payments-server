@@ -6,6 +6,7 @@ import { BadRequestError } from '../errors/Errors';
 import { fetchUserStorage } from '../utils/fetchUserStorage';
 import { getAllowedCurrencies, isValidCurrency } from '../utils/currency';
 import { signUserToken } from '../utils/signUserToken';
+import { getPercentDiscount } from '../utils/coupon';
 import { setupAuth } from '../plugins/auth';
 import Logger from '../Logger';
 import { UserNotFoundError } from '../errors/PaymentErrors';
@@ -383,11 +384,11 @@ export function checkoutController({
         let amount = price.amount;
 
         if (promoCodeName) {
-          const couponCode = await paymentService.getPromoCodeByName(price.productId, promoCodeName);
+          const couponCode = await paymentService.getPromoCodeByName(price.productId, promoCodeName, price.currency);
           if (couponCode.amountOff) {
             amount = Math.max(0, price.amount - couponCode.amountOff);
           } else if (couponCode.percentOff) {
-            const discount = Math.floor((price.amount * couponCode.percentOff) / 100);
+            const discount = getPercentDiscount(price.amount, couponCode.percentOff);
             const discountedPrice = price.amount - discount;
             amount = Math.max(0, discountedPrice);
           }

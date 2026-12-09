@@ -6,6 +6,7 @@ import {
   getInvoiceItems,
   getPaymentMethod,
   getPrice,
+  getProduct,
 } from '../../fixtures';
 import { StripeAdapter } from '../../../../src/infrastructure/adapters/stripe.adapter';
 import Stripe from 'stripe';
@@ -332,6 +333,234 @@ describe('Stripe Adapter', () => {
       const prices = await stripeAdapter.getPrices('eur');
 
       expect(prices[0].planName).toBe('premium');
+    });
+  });
+
+  describe('Get products', () => {
+    test('When getting the products, then only active products shown to customers are searched', async () => {
+      const product = getProduct({});
+      const searchSpy = jest.spyOn(stripe.products, 'search').mockResolvedValue({ data: [product] } as any);
+
+      const products = await stripeAdapter.getProducts();
+
+      expect(products).toStrictEqual([product]);
+      expect(searchSpy).toHaveBeenCalledWith({ query: "active:'true' AND metadata['show']:'1'", limit: 20 });
+    });
+
+    test('When getting the products of a user type, then only the products of that type are searched', async () => {
+      const searchSpy = jest.spyOn(stripe.products, 'search').mockResolvedValue({ data: [] } as any);
+
+      await stripeAdapter.getProducts(UserType.Business);
+
+      expect(searchSpy).toHaveBeenCalledWith({
+        query: "active:'true' AND metadata['show']:'1' AND metadata['type']:'business'",
+        limit: 20,
+      });
+    });
+  });
+
+  describe('Get prices by product', () => {
+    const currencyOption = (unitAmount: number) => ({
+      unit_amount: unitAmount,
+      tax_behavior: 'exclusive' as const,
+      custom_unit_amount: null,
+      unit_amount_decimal: Stripe.Decimal.from(String(unitAmount)),
+    });
+    const shownProduct = {
+      ...PRODUCT_BASE,
+      id: 'prod_premium',
+      active: true,
+      metadata: { show: '1' },
+    } as Stripe.Product;
+    const shownPrice = (params: Partial<Stripe.Price> = {}) =>
+      getPrice({ ...params, product: shownProduct, metadata: { show: '1', ...params.metadata } });
+
+    test('When getting the prices of a product, then its active prices are returned with their billing terms', async () => {
+      const monthlyPrice = shownPrice({
+        product: 'prod_premium',
+        type: 'recurring',
+        metadata: { maxSpaceBytes: '2199023255552', name: 'premium', annualCommitment: 'true' },
+        recurring: {
+          interval: 'month',
+          interval_count: 1,
+          meter: null,
+          usage_type: 'licensed',
+          trial_period_days: null,
+        },
+        currency_options: { eur: currencyOption(1999) },
+      });
+      const threeYearsPrice = shownPrice({
+        product: 'prod_premium',
+        type: 'recurring',
+        metadata: { maxSpaceBytes: '2199023255552', name: 'premium' },
+        recurring: {
+          interval: 'year',
+          interval_count: 3,
+          meter: null,
+          usage_type: 'licensed',
+          trial_period_days: null,
+        },
+        currency_options: { eur: currencyOption(28999) },
+      });
+      const lifetimePrice = shownPrice({
+        product: 'prod_premium',
+        type: 'one_time',
+        metadata: { maxSpaceBytes: '2199023255552', name: 'premium' },
+        recurring: null,
+        currency_options: { eur: currencyOption(43500) },
+      });
+      const listSpy = jest
+        .spyOn(stripe.prices, 'list')
+        .mockResolvedValue({ data: [monthlyPrice, threeYearsPrice, lifetimePrice] } as any);
+
+      const prices = await stripeAdapter.getPricesByProductId('prod_premium', 'eur');
+
+      expect(listSpy).toHaveBeenCalledWith({
+        product: 'prod_premium',
+        active: true,
+        expand: ['data.currency_options', 'data.product'],
+        limit: 100,
+      });
+      expect(prices).toStrictEqual([
+        {
+          id: monthlyPrice.id,
+          productId: 'prod_premium',
+          planName: 'premium',
+          type: 'recurring',
+          bytes: 2199023255552,
+          interval: 'month',
+          intervalCount: 1,
+          commitmentPlan: true,
+          amount: 19.99,
+          currency: 'eur',
+          minimumSeats: undefined,
+          maximumSeats: undefined,
+        },
+        {
+          id: threeYearsPrice.id,
+          productId: 'prod_premium',
+          planName: 'premium',
+          type: 'recurring',
+          bytes: 2199023255552,
+          interval: 'year',
+          intervalCount: 3,
+          commitmentPlan: false,
+          amount: 289.99,
+          currency: 'eur',
+          minimumSeats: undefined,
+          maximumSeats: undefined,
+        },
+        {
+          id: lifetimePrice.id,
+          productId: 'prod_premium',
+          planName: 'premium',
+          type: 'one_time',
+          bytes: 2199023255552,
+          interval: 'lifetime',
+          intervalCount: undefined,
+          commitmentPlan: false,
+          amount: 435,
+          currency: 'eur',
+          minimumSeats: undefined,
+          maximumSeats: undefined,
+        },
+      ]);
+    });
+
+    test('When a price is not marked to be shown, then it is not returned', async () => {
+      const shown = shownPrice();
+      const hidden = shownPrice({ metadata: { show: '0' } });
+      jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [shown, hidden] } as any);
+
+      const prices = await stripeAdapter.getPricesByProductId('prod_premium', 'eur');
+
+      expect(prices.map((price) => price.id)).toStrictEqual([shown.id]);
+    });
+
+    test('When the product is not shown to customers, then none of its prices are returned', async () => {
+      const price = { ...shownPrice(), product: { ...shownProduct, metadata: {} } };
+      jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
+
+      const prices = await stripeAdapter.getPricesByProductId('prod_premium', 'eur');
+
+      expect(prices).toStrictEqual([]);
+    });
+
+    test('When the product is archived, then none of its prices are returned', async () => {
+      const price = { ...shownPrice(), product: { ...shownProduct, active: false } };
+      jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
+
+      const prices = await stripeAdapter.getPricesByProductId('prod_premium', 'eur');
+
+      expect(prices).toStrictEqual([]);
+    });
+
+    test('When the requested currency is offered, then the amount is returned in that currency', async () => {
+      const price = shownPrice({
+        currency: 'eur',
+        currency_options: { eur: currencyOption(1999), usd: currencyOption(2199) },
+      });
+      jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
+
+      const [usdPrice] = await stripeAdapter.getPricesByProductId('prod_premium', 'usd');
+
+      expect(usdPrice.amount).toBe(21.99);
+      expect(usdPrice.currency).toBe('usd');
+    });
+
+    test('When the requested currency is not offered, then the amount is returned in the price base currency', async () => {
+      const price = shownPrice({ currency: 'eur', currency_options: { eur: currencyOption(1999) } });
+      jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
+
+      const [fallbackPrice] = await stripeAdapter.getPricesByProductId('prod_premium', 'inr');
+
+      expect(fallbackPrice.amount).toBe(19.99);
+      expect(fallbackPrice.currency).toBe('eur');
+    });
+
+    test('When the product does not exist, then no prices are returned', async () => {
+      jest.spyOn(stripe.prices, 'list').mockRejectedValue(
+        new Stripe.errors.StripeInvalidRequestError({
+          type: 'invalid_request_error',
+          code: 'resource_missing',
+          param: 'product',
+          message: "No such product: 'prod_unknown'",
+        }),
+      );
+
+      const prices = await stripeAdapter.getPricesByProductId('prod_unknown', 'eur');
+
+      expect(prices).toStrictEqual([]);
+    });
+
+    test('When Stripe fails for another reason, then the error is not hidden', async () => {
+      const stripeError = new Stripe.errors.StripeInvalidRequestError({
+        type: 'invalid_request_error',
+        code: 'parameter_invalid_empty',
+        param: 'limit',
+        message: 'Invalid limit',
+      });
+      jest.spyOn(stripe.prices, 'list').mockRejectedValue(stripeError);
+
+      await expect(stripeAdapter.getPricesByProductId('prod_premium', 'eur')).rejects.toThrow(stripeError);
+    });
+
+    test('When a price is free, then its amount is zero', async () => {
+      const price = shownPrice({ currency: 'eur', currency_options: { eur: currencyOption(0) } });
+      jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
+
+      const [freePrice] = await stripeAdapter.getPricesByProductId('prod_premium', 'eur');
+
+      expect(freePrice.amount).toBe(0);
+    });
+
+    test('When a price has no storage defined, then its bytes are left undefined', async () => {
+      const price = shownPrice({ metadata: {} });
+      jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
+
+      const [priceWithoutStorage] = await stripeAdapter.getPricesByProductId('prod_premium', 'eur');
+
+      expect(priceWithoutStorage.bytes).toBeUndefined();
     });
   });
 
