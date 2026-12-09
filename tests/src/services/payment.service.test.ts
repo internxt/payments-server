@@ -35,6 +35,7 @@ import {
   NotFoundSubscriptionError,
   InvalidTaxIdError,
   CommitmentPlanChangeError,
+  PlanChangePaymentDeclinedError,
 } from '../../../src/errors/PaymentErrors';
 
 describe('Payments Service tests', () => {
@@ -1660,18 +1661,25 @@ describe('Payments Service tests', () => {
 
     const mockPlanChange = ({
       currentSubscription = subscriptionWith({ annualCommitment: false, startedDaysAgo: 90 }),
-      latestInvoice = { status: 'paid', confirmation_secret: null },
+      pendingPayment,
     }: {
       currentSubscription?: Stripe.Subscription;
-      latestInvoice?: Partial<Stripe.Invoice>;
+      pendingPayment?: Partial<Stripe.PaymentIntent>;
     } = {}) => {
       jest.spyOn(paymentService, 'getActiveSubscriptions').mockResolvedValue([currentSubscription as any]);
       jest
         .spyOn(stripe.prices, 'retrieve')
         .mockResolvedValue(getPrice({ product: getProduct({ params: { metadata: {} } }) }) as any);
+      jest.spyOn(stripe.invoices, 'retrieve').mockResolvedValue({
+        id: 'in_plan_change',
+        status: pendingPayment ? 'open' : 'paid',
+        payments: {
+          data: pendingPayment ? [{ payment: { type: 'payment_intent', payment_intent: pendingPayment } }] : [],
+        },
+      } as any);
       return jest
         .spyOn(stripe.subscriptions, 'update')
-        .mockResolvedValue({ ...currentSubscription, latest_invoice: latestInvoice } as any);
+        .mockResolvedValue({ ...currentSubscription, latest_invoice: 'in_plan_change' } as any);
     };
 
     test('When the plan is changed, then the new plan only takes effect once its payment is completed', async () => {
@@ -1699,10 +1707,7 @@ describe('Payments Service tests', () => {
 
     test('When the bank asks the user to confirm the payment of the new plan, then the secret to confirm it is returned', async () => {
       mockPlanChange({
-        latestInvoice: {
-          status: 'open',
-          confirmation_secret: { client_secret: 'pi_secret', type: 'payment_intent' },
-        },
+        pendingPayment: { status: 'requires_action', client_secret: 'pi_secret' },
       });
 
       const result = await paymentService.updateSubscriptionPrice({ customerId: 'cus_test', priceId: 'price_new' });
@@ -1711,11 +1716,25 @@ describe('Payments Service tests', () => {
     });
 
     test('When the new plan is paid at once, then the user is not asked to confirm the payment', async () => {
-      mockPlanChange({ latestInvoice: { status: 'paid', confirmation_secret: null } });
+      mockPlanChange();
 
       const result = await paymentService.updateSubscriptionPrice({ customerId: 'cus_test', priceId: 'price_new' });
 
       expect(result).toStrictEqual({ is3DSecureRequired: false, clientSecret: '' });
+    });
+
+    test('When the card of the user is declined, then the user is told why the plan was not changed', async () => {
+      mockPlanChange({
+        pendingPayment: {
+          status: 'requires_payment_method',
+          client_secret: 'pi_secret',
+          last_payment_error: { message: 'Your card was declined.', type: 'card_error' },
+        },
+      });
+
+      await expect(
+        paymentService.updateSubscriptionPrice({ customerId: 'cus_test', priceId: 'price_new' }),
+      ).rejects.toThrow(new PlanChangePaymentDeclinedError('Your card was declined.'));
     });
 
     test('When the user is in the middle of an annual commitment, then the plan is not changed', async () => {

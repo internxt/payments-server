@@ -16,6 +16,7 @@ import {
   PromoCodeIsNotValidError,
   ExistingSubscriptionError,
   CommitmentPlanChangeError,
+  PlanChangePaymentDeclinedError,
   InvalidTaxIdError,
   PaymentMethodNotFoundError,
   ClientSecretNotFoundError,
@@ -672,7 +673,6 @@ export class PaymentService {
     const additionalOptions: Partial<Stripe.SubscriptionUpdateParams> = {
       billing_cycle_anchor: { type: 'now' },
       payment_behavior: 'pending_if_incomplete',
-      expand: ['latest_invoice.confirmation_secret'],
     };
 
     const updatedSubscription =
@@ -680,13 +680,19 @@ export class PaymentService {
         ? await this.updateIndividualSub({ customerId, priceId, additionalOptions })
         : await this.updateBusinessSub({ customerId, priceId, additionalOptions });
 
-    const latestInvoice = updatedSubscription.latest_invoice as Stripe.Invoice | null;
-    const isPaymentPending = latestInvoice?.status === 'open';
+    const latestInvoice = await this.provider.invoices.retrieve(updatedSubscription.latest_invoice as string, {
+      expand: ['payments.data.payment.payment_intent'],
+    });
+    if (latestInvoice.status !== 'open') return { is3DSecureRequired: false, clientSecret: '' };
 
-    return {
-      is3DSecureRequired: isPaymentPending,
-      clientSecret: (isPaymentPending && latestInvoice?.confirmation_secret?.client_secret) || '',
-    };
+    const paymentIntent = latestInvoice.payments?.data[0]?.payment.payment_intent as Stripe.PaymentIntent | undefined;
+    const is3DSecureRequired = paymentIntent?.status === 'requires_action';
+    const clientSecret = paymentIntent?.client_secret;
+    if (!is3DSecureRequired || !clientSecret) {
+      throw new PlanChangePaymentDeclinedError(paymentIntent?.last_payment_error?.message);
+    }
+
+    return { is3DSecureRequired, clientSecret };
   }
 
   async updateSubscriptionPaymentMethod(

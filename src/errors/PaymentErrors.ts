@@ -73,6 +73,12 @@ export class CommitmentPlanChangeError extends ConflictError {
   }
 }
 
+export class PlanChangePaymentDeclinedError extends BadRequestError {
+  constructor(message = 'The payment of the new plan was declined') {
+    super(message);
+  }
+}
+
 export class InvalidTaxIdError extends BadRequestError {
   constructor() {
     super('The provided Tax ID is invalid');
