@@ -708,6 +708,20 @@ describe('Payments Service tests', () => {
       expect(tax).toStrictEqual({ taxAmount: 1900, amountTotal: 11900 });
     });
 
+    test('When the customer of a logged in user no longer exists, then the tax uses the given country', async () => {
+      jest.spyOn(stripe.customers, 'retrieve').mockRejectedValue(
+        new Stripe.errors.StripeInvalidRequestError({
+          type: 'invalid_request_error',
+          code: 'resource_missing',
+          message: "No such customer: 'cus_missing'",
+        }),
+      );
+
+      const tax = await paymentService.calculatePriceTax(amount, 'cus_missing', '75001', 'FR');
+
+      expect(tax).toStrictEqual({ taxAmount: 2000, amountTotal: 12000 });
+    });
+
     test('When the customer is a business with a tax ID, then no tax is returned', async () => {
       const customer = getCustomer({
         tax_exempt: 'none',
