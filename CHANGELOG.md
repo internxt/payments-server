@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.2](https://github.com/internxt/payments-server/compare/v1.1.1...v1.1.2) (2026-12-09)
+
+
+### Code Refactoring
+
+* apply user tier on paid invoices ([793fc58](https://github.com/internxt/payments-server/commit/793fc586721558061b4bfd47ab1dc9edd38ed181))
+
 ## [1.1.1](https://github.com/internxt/payments-server/compare/v1.1.0...v1.1.1) (2026-12-07)
 
 
