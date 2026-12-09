@@ -494,7 +494,7 @@ describe('Testing products endpoints', () => {
           { tax: 16.8, amountWithTax: 96.8 },
         ]);
         expect(getPromoCodeSpy).toHaveBeenCalledTimes(1);
-        expect(getPromoCodeSpy).toHaveBeenCalledWith('prod_premium', 'SUMMER20');
+        expect(getPromoCodeSpy).toHaveBeenCalledWith('prod_premium', 'SUMMER20', 'eur');
       });
 
       test('When a promo code with amount off is given, then that amount is taken off every price', async () => {

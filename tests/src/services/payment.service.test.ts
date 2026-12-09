@@ -915,6 +915,95 @@ describe('Payments Service tests', () => {
 
       expect(price).toStrictEqual({ ...monthlyPrice, amount: undefined, tax: 0 });
     });
+
+    describe('With a promo code', () => {
+      const cheapPrice = { ...monthlyPrice, amount: 0.99 };
+
+      const mockPromoCodeCoupon = (coupon: Partial<Stripe.Coupon>) => {
+        const promoCode = getPromoCode();
+        jest.spyOn(stripe.promotionCodes, 'list').mockResolvedValue({
+          data: [
+            {
+              ...promoCode,
+              promotion: {
+                type: 'coupon',
+                coupon: { ...(promoCode.promotion.coupon as Stripe.Coupon), applies_to: undefined, ...coupon },
+              },
+            },
+          ],
+        } as unknown as Stripe.Response<Stripe.ApiList<Stripe.PromotionCode>>);
+      };
+
+      test('When the percent off leaves a fraction of a cent, then the discount is rounded to the nearest cent like Stripe does', async () => {
+        mockPromoCodeCoupon({ percent_off: 33, amount_off: null, currency: null });
+
+        const [price] = await paymentService.getPricesWithTaxes({
+          productId: 'prod_premium',
+          prices: [cheapPrice],
+          promoCodeName: 'PERCENT33',
+          country: 'IT',
+        });
+
+        expect(price.amountWithTax).toBe(0.66);
+      });
+
+      test('When the percent off leaves exactly half a cent, then the discount is rounded up like Stripe does', async () => {
+        mockPromoCodeCoupon({ percent_off: 50, amount_off: null, currency: null });
+
+        const [price] = await paymentService.getPricesWithTaxes({
+          productId: 'prod_premium',
+          prices: [{ ...monthlyPrice, amount: 0.97 }],
+          promoCodeName: 'HALF',
+          country: 'IT',
+        });
+
+        expect(price.amountWithTax).toBe(0.48);
+      });
+
+      test('When the amount off is in the currency of the prices, then that amount is taken off', async () => {
+        mockPromoCodeCoupon({ percent_off: null, amount_off: 50, currency: 'eur' });
+
+        const [price] = await paymentService.getPricesWithTaxes({
+          productId: 'prod_premium',
+          prices: [cheapPrice],
+          promoCodeName: 'MINUS50CENTS',
+          country: 'IT',
+        });
+
+        expect(price.amountWithTax).toBe(0.49);
+      });
+
+      test('When the amount off has its own amount for the currency of the prices, then that amount is taken off', async () => {
+        mockPromoCodeCoupon({
+          percent_off: null,
+          amount_off: 50,
+          currency: 'eur',
+          currency_options: { usd: { amount_off: 30 } },
+        });
+
+        const [price] = await paymentService.getPricesWithTaxes({
+          productId: 'prod_premium',
+          prices: [{ ...cheapPrice, currency: 'usd' }],
+          promoCodeName: 'MINUS50CENTS',
+          country: 'IT',
+        });
+
+        expect(price.amountWithTax).toBe(0.69);
+      });
+
+      test('When the amount off has no amount for the currency of the prices, then the promo code is rejected as Stripe would', async () => {
+        mockPromoCodeCoupon({ percent_off: null, amount_off: 50, currency: 'eur' });
+
+        await expect(
+          paymentService.getPricesWithTaxes({
+            productId: 'prod_premium',
+            prices: [{ ...cheapPrice, currency: 'usd' }],
+            promoCodeName: 'EUROSONLY',
+            country: 'IT',
+          }),
+        ).rejects.toThrow(BadRequestError);
+      });
+    });
   });
 
   describe('Get Promotion Code', () => {
@@ -988,9 +1077,11 @@ describe('Payments Service tests', () => {
         }) as any);
 
         await expect(
-          paymentService.getPromoCodeByName(mockedPrice.product as string, mockedPromoCode.code),
+          paymentService.getPromoCodeByName(mockedPrice.product as string, mockedPromoCode.code, 'eur'),
         ).rejects.toThrow(BadRequestError);
-        await expect(paymentService.getPromoCodeByName('other_product', mockedPromoCode.code)).resolves.toStrictEqual({
+        await expect(
+          paymentService.getPromoCodeByName('other_product', mockedPromoCode.code, 'eur'),
+        ).resolves.toStrictEqual({
           promoCodeName: mockedPromoCode.code,
           codeId: mockedPromoCode.id,
           amountOff: coupon.amount_off,
@@ -1007,6 +1098,7 @@ describe('Payments Service tests', () => {
         const promoCodeByName = await paymentService.getPromoCodeByName(
           mockedPrice.product as string,
           mockedPromoCode.code,
+          'eur',
         );
 
         expect(promoCodeByName).toStrictEqual({
@@ -1025,6 +1117,7 @@ describe('Payments Service tests', () => {
         const promoCodeByName = await paymentService.getPromoCodeByName(
           mockedPrice.product as string,
           mockedPromoCode.code,
+          'eur',
         );
 
         expect(promoCodeByName).toStrictEqual({
@@ -1043,7 +1136,7 @@ describe('Payments Service tests', () => {
         (mockedPromoCode.promotion.coupon as Stripe.Coupon).applies_to = { products: ['other_product'] };
 
         await expect(
-          paymentService.getPromoCodeByName(mockedPrice.product as string, mockedPromoCode.code),
+          paymentService.getPromoCodeByName(mockedPrice.product as string, mockedPromoCode.code, 'eur'),
         ).rejects.toThrow(BadRequestError);
       });
     });

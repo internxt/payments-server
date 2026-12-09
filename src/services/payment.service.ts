@@ -23,7 +23,7 @@ import {
 import { normalizeForStripe } from '../utils/currency';
 import { getPaymentMethodTypes } from '../utils/paymentMethods';
 import { getInvoicePriceId, getInvoiceProductId } from '../utils/invoice';
-import { getPromotionCodeCoupon, getPromotionCodeCouponId } from '../utils/coupon';
+import { getCouponAmountOff, getPromotionCodeCoupon, getPromotionCodeCouponId } from '../utils/coupon';
 import { LicenseCode } from '../core/users/LicenseCode';
 import {
   CustomerId,
@@ -1039,7 +1039,9 @@ export class PaymentService {
     customerId?: string;
     country?: string;
   }): Promise<ProductPriceWithTaxes[]> {
-    const promoCode = promoCodeName ? await this.getPromoCodeByName(productId, promoCodeName) : undefined;
+    const currency = prices[0]?.currency;
+    const promoCode =
+      promoCodeName && currency ? await this.getPromoCodeByName(productId, promoCodeName, currency) : undefined;
     const location = await this.getConsumerTaxLocation(customerId, undefined, country);
     const taxLocation = location && this.stripeAdapter.shouldCalculateTax(location.country) ? location : undefined;
 
@@ -1047,7 +1049,7 @@ export class PaymentService {
       if (price.amount === undefined) return { ...price, tax: 0 };
 
       const amount = Math.round(price.amount * 100);
-      const discount = promoCode?.amountOff ?? Math.floor((amount * (promoCode?.percentOff ?? 0)) / 100);
+      const discount = promoCode?.amountOff ?? Math.round((amount * (promoCode?.percentOff ?? 0)) / 100);
       const discountedAmount = Math.max(0, amount - discount);
       const priceTax =
         taxLocation &&
@@ -1100,7 +1102,7 @@ export class PaymentService {
       active: true,
       code: promoCodeName,
       coupon: couponId,
-      expand: ['data.promotion.coupon.applies_to'],
+      expand: ['data.promotion.coupon.applies_to', 'data.promotion.coupon.currency_options'],
     });
 
     if (!promotionCodes || promotionCodes.length === 0) {
@@ -1121,7 +1123,11 @@ export class PaymentService {
    * @param promoCodeName - The name of the promotion code
    * @returns The promotion code object
    */
-  async getPromoCodeByName(product: string, promoCodeName: Stripe.PromotionCode['code']): Promise<PromotionCode> {
+  async getPromoCodeByName(
+    product: string,
+    promoCodeName: Stripe.PromotionCode['code'],
+    currency: string,
+  ): Promise<PromotionCode> {
     const promoCode = await this.getPromoCode({ promoCodeName });
     const coupon = getPromotionCodeCoupon(promoCode);
 
@@ -1133,10 +1139,15 @@ export class PaymentService {
       throw new BadRequestError(`Promo code ${promoCodeName} is not valid`);
     }
 
+    const amountOff = getCouponAmountOff(coupon, currency);
+    if (amountOff === undefined) {
+      throw new BadRequestError(`Promo code ${promoCodeName} is not valid for ${currency}`);
+    }
+
     return {
       promoCodeName,
       codeId: promoCode.id,
-      amountOff: coupon.amount_off,
+      amountOff,
       percentOff: coupon.percent_off,
     };
   }

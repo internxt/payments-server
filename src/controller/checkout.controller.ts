@@ -383,11 +383,11 @@ export function checkoutController({
         let amount = price.amount;
 
         if (promoCodeName) {
-          const couponCode = await paymentService.getPromoCodeByName(price.productId, promoCodeName);
+          const couponCode = await paymentService.getPromoCodeByName(price.productId, promoCodeName, price.currency);
           if (couponCode.amountOff) {
             amount = Math.max(0, price.amount - couponCode.amountOff);
           } else if (couponCode.percentOff) {
-            const discount = Math.floor((price.amount * couponCode.percentOff) / 100);
+            const discount = Math.round((price.amount * couponCode.percentOff) / 100);
             const discountedPrice = price.amount - discount;
             amount = Math.max(0, discountedPrice);
           }
