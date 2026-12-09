@@ -1014,6 +1014,7 @@ export class PaymentService {
     };
   }
 
+  // TODO: remove postal code as it is no longer needed
   async calculatePriceTax(
     amount: number,
     customerId?: string,
@@ -1039,9 +1040,8 @@ export class PaymentService {
     country?: string;
   }): Promise<ProductPriceWithTaxes[]> {
     const promoCode = promoCodeName ? await this.getPromoCodeByName(productId, promoCodeName) : undefined;
-    const taxLocation = this.stripeAdapter.shouldCalculateTax(country)
-      ? await this.getConsumerTaxLocation(customerId, undefined, country)
-      : undefined;
+    const customerExistingTaxLocation = await this.getConsumerTaxLocation(customerId, undefined, country);
+    const taxLocation = customerExistingTaxLocation ?? undefined;
 
     return prices.map((price) => {
       if (price.amount === undefined) return { ...price, tax: 0 };
@@ -1067,7 +1067,16 @@ export class PaymentService {
       return country ? { country, postalCode } : undefined;
     }
 
-    const customer = await this.provider.customers.retrieve(customerId, { expand: ['tax_ids'] });
+    const customer = await this.provider.customers.retrieve(customerId, { expand: ['tax_ids'] }).catch((error) => {
+      const isUnknownCustomer =
+        error instanceof Stripe.errors.StripeInvalidRequestError && error.code === 'resource_missing';
+      if (isUnknownCustomer) return undefined;
+
+      throw error;
+    });
+
+    if (!customer) return country ? { country, postalCode } : undefined;
+
     const isTaxableConsumer = !customer.deleted && customer.tax_exempt === 'none' && !customer.tax_ids?.data.length;
 
     if (!isTaxableConsumer || !customer.address?.country) return undefined;

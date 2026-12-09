@@ -769,8 +769,50 @@ describe('Payments Service tests', () => {
       currency: 'eur',
     };
 
-    beforeEach(() => {
-      jest.spyOn(stripeAdapter, 'shouldCalculateTax').mockReturnValue(true);
+    test('When a logged in consumer does not send a country, then the prices use the VAT of their address', async () => {
+      const customer = getCustomer({ address: { ...getCustomer().address!, country: 'ES' }, tax_exempt: 'none' });
+      jest.spyOn(stripe.customers, 'retrieve').mockResolvedValue(customer as Stripe.Response<Stripe.Customer>);
+
+      const [price] = await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [monthlyPrice],
+        customerId: customer.id,
+      });
+
+      expect(price).toStrictEqual({ ...monthlyPrice, tax: 2.1, amountWithTax: 12.1 });
+    });
+
+    test('When the customer of a logged in user no longer exists, then the prices use the VAT of the given country', async () => {
+      jest.spyOn(stripe.customers, 'retrieve').mockRejectedValue(
+        new Stripe.errors.StripeInvalidRequestError({
+          type: 'invalid_request_error',
+          code: 'resource_missing',
+          message: "No such customer: 'cus_missing'",
+        }),
+      );
+
+      const [price] = await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [monthlyPrice],
+        customerId: 'cus_missing',
+        country: 'ES',
+      });
+
+      expect(price).toStrictEqual({ ...monthlyPrice, tax: 2.1, amountWithTax: 12.1 });
+    });
+
+    test('When reading the customer fails for another reason, then the error is not hidden', async () => {
+      const stripeError = new Stripe.errors.StripeAPIError({ type: 'api_error', message: 'Stripe is down' });
+      jest.spyOn(stripe.customers, 'retrieve').mockRejectedValue(stripeError);
+
+      await expect(
+        paymentService.getPricesWithTaxes({
+          productId: 'prod_premium',
+          prices: [monthlyPrice],
+          customerId: 'cus_123',
+          country: 'ES',
+        }),
+      ).rejects.toThrow(stripeError);
     });
 
     test('When a logged in consumer has an address in an EU country, then the prices use the VAT of that address', async () => {
