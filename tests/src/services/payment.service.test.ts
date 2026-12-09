@@ -783,6 +783,36 @@ describe('Payments Service tests', () => {
       currency: 'eur',
     };
 
+    beforeEach(() => {
+      jest
+        .spyOn(stripeAdapter, 'shouldCalculateTax')
+        .mockImplementation((country) => ['ES', 'DE', 'FR'].includes(country ?? ''));
+    });
+
+    test('When the country has no tax registration, then the prices have no tax', async () => {
+      const [price] = await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [monthlyPrice],
+        country: 'IT',
+      });
+
+      expect(price).toStrictEqual({ ...monthlyPrice, tax: 0, amountWithTax: 10 });
+    });
+
+    test('When a logged in consumer sends a country without tax registration, then the prices use the VAT of their address', async () => {
+      const customer = getCustomer({ address: { ...getCustomer().address!, country: 'ES' }, tax_exempt: 'none' });
+      jest.spyOn(stripe.customers, 'retrieve').mockResolvedValue(customer as Stripe.Response<Stripe.Customer>);
+
+      const [price] = await paymentService.getPricesWithTaxes({
+        productId: 'prod_premium',
+        prices: [monthlyPrice],
+        customerId: customer.id,
+        country: 'IT',
+      });
+
+      expect(price).toStrictEqual({ ...monthlyPrice, tax: 2.1, amountWithTax: 12.1 });
+    });
+
     test('When a logged in consumer does not send a country, then the prices use the VAT of their address', async () => {
       const customer = getCustomer({ address: { ...getCustomer().address!, country: 'ES' }, tax_exempt: 'none' });
       jest.spyOn(stripe.customers, 'retrieve').mockResolvedValue(customer as Stripe.Response<Stripe.Customer>);

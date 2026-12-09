@@ -1040,8 +1040,8 @@ export class PaymentService {
     country?: string;
   }): Promise<ProductPriceWithTaxes[]> {
     const promoCode = promoCodeName ? await this.getPromoCodeByName(productId, promoCodeName) : undefined;
-    const customerExistingTaxLocation = await this.getConsumerTaxLocation(customerId, undefined, country);
-    const taxLocation = customerExistingTaxLocation ?? undefined;
+    const location = await this.getConsumerTaxLocation(customerId, undefined, country);
+    const taxLocation = location && this.stripeAdapter.shouldCalculateTax(location.country) ? location : undefined;
 
     return prices.map((price) => {
       if (price.amount === undefined) return { ...price, tax: 0 };
