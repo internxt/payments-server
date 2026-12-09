@@ -19,6 +19,7 @@ import {
   newTier,
 } from '../fixtures';
 import { BadRequestError, NotFoundError } from '../../../src/errors/Errors';
+import { RenewalPeriod } from '../../../src/types/subscription';
 import { createTestServices } from '../helpers/services-factory';
 import Stripe from 'stripe';
 import {
@@ -1409,7 +1410,6 @@ describe('Payments Service tests', () => {
           currency: 'eur',
           interval: 'month',
           interval_count: 1,
-          intervalCount: 1,
           nickname: 'monthly',
         },
         items: { ...base.items, data: [{ ...base.items.data[0], price, current_period_end: 1800000000 }] },
@@ -1513,6 +1513,96 @@ describe('Payments Service tests', () => {
       const result = await paymentService.getUserSubscription('cus_test', UserType.Individual);
 
       expect(result.type === 'subscription' && result.amountAfterCoupon).toBe(1210);
+    });
+
+    describe('Billing period of the subscription', () => {
+      const makeSubscriptionBilledEvery = (
+        interval: 'month' | 'year',
+        intervalCount: number,
+        priceMetadata: Record<string, string> = {},
+      ) => {
+        const subscription = makeActiveSubscription(priceMetadata);
+        const [item] = subscription.items.data;
+        return {
+          ...subscription,
+          plan: {
+            ...subscription.plan,
+            interval,
+            interval_count: intervalCount,
+            nickname: null,
+          },
+          items: {
+            ...subscription.items,
+            data: [
+              {
+                ...item,
+                price: {
+                  ...item.price,
+                  recurring: { ...item.price.recurring, interval, interval_count: intervalCount },
+                },
+              },
+            ],
+          },
+        };
+      };
+
+      const getBillingPeriod = async (subscription: ReturnType<typeof makeSubscriptionBilledEvery>) => {
+        jest.spyOn(paymentService, 'getActiveSubscriptions').mockResolvedValue([subscription]);
+        mockUpcomingInvoice();
+
+        const result = await paymentService.getUserSubscription('cus_test', UserType.Individual);
+        if (result.type !== 'subscription') throw new Error('Expected a subscription');
+
+        return {
+          renewalPeriod: result.plan.renewalPeriod,
+          interval: result.interval,
+          intervalCount: result.intervalCount,
+        };
+      };
+
+      test('When the subscription is billed every month, then it renews monthly', async () => {
+        await expect(getBillingPeriod(makeSubscriptionBilledEvery('month', 1))).resolves.toStrictEqual({
+          renewalPeriod: RenewalPeriod.Monthly,
+          interval: 'month',
+          intervalCount: 1,
+        });
+      });
+
+      test('When the subscription is billed every year, then it renews annually', async () => {
+        await expect(getBillingPeriod(makeSubscriptionBilledEvery('year', 1))).resolves.toStrictEqual({
+          renewalPeriod: RenewalPeriod.Annually,
+          interval: 'year',
+          intervalCount: 1,
+        });
+      });
+
+      test('When the subscription is billed every 2 years, then it renews every two years', async () => {
+        await expect(getBillingPeriod(makeSubscriptionBilledEvery('year', 2))).resolves.toStrictEqual({
+          renewalPeriod: RenewalPeriod.Biennially,
+          interval: 'year',
+          intervalCount: 2,
+        });
+      });
+
+      test('When the subscription is billed every 3 years, then it renews every three years', async () => {
+        await expect(getBillingPeriod(makeSubscriptionBilledEvery('year', 3))).resolves.toStrictEqual({
+          renewalPeriod: RenewalPeriod.Triennially,
+          interval: 'year',
+          intervalCount: 3,
+        });
+      });
+
+      test('When the subscription is paid monthly with an annual commitment, then it is still reported as a yearly plan', async () => {
+        jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(getPriceEntity());
+
+        await expect(
+          getBillingPeriod(makeSubscriptionBilledEvery('month', 1, { annualCommitment: 'true' })),
+        ).resolves.toStrictEqual({
+          renewalPeriod: RenewalPeriod.Annually,
+          interval: 'year',
+          intervalCount: 1,
+        });
+      });
     });
 
     test('when the user has a business subscription, then it returns the subscription with business type', async () => {

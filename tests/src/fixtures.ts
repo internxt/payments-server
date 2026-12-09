@@ -449,6 +449,7 @@ export function getSubscription({
     amount: 11988,
     currency: 'eur',
     interval: 'year',
+    intervalCount: 1,
     nextPayment: 1774631776,
     amountAfterCoupon: 0,
     priceId: `price_${randomDataGenerator.string({ length: 12 })}`,
