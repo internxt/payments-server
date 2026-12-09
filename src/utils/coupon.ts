@@ -37,3 +37,9 @@ export function getCouponAmountOff(coupon: Stripe.Coupon, currency: string): Str
 
   return coupon.currency_options?.[normalizedCurrency]?.amount_off;
 }
+
+export function getPercentDiscount(amount: number, percentOff: number): number {
+  const percentOffInHundredths = Math.round(percentOff * 100);
+
+  return Math.round((amount * percentOffInHundredths) / 10000);
+}

@@ -960,6 +960,50 @@ describe('Payments Service tests', () => {
         expect(price.amountWithTax).toBe(0.48);
       });
 
+      test('When the percent off has decimals and lands exactly on half a cent, then the discount is rounded up like Stripe does', async () => {
+        mockPromoCodeCoupon({ percent_off: 1.14, amount_off: null, currency: null });
+
+        const [price] = await paymentService.getPricesWithTaxes({
+          productId: 'prod_premium',
+          prices: [{ ...monthlyPrice, amount: 25 }],
+          promoCodeName: 'DECIMALS',
+          country: 'IT',
+        });
+
+        expect(price.amountWithTax).toBe(24.71);
+      });
+
+      test('When the prices come in different currencies, then each one gets the amount off of its own currency', async () => {
+        mockPromoCodeCoupon({
+          percent_off: null,
+          amount_off: 50,
+          currency: 'eur',
+          currency_options: { usd: { amount_off: 30 } },
+        });
+
+        const prices = await paymentService.getPricesWithTaxes({
+          productId: 'prod_premium',
+          prices: [cheapPrice, { ...cheapPrice, id: 'price_usd', currency: 'usd' }],
+          promoCodeName: 'MINUS50CENTS',
+          country: 'IT',
+        });
+
+        expect(prices.map(({ amountWithTax }) => amountWithTax)).toStrictEqual([0.49, 0.69]);
+      });
+
+      test('When the product has no prices and the promo code is not valid for it, then the promo code is still rejected', async () => {
+        mockPromoCodeCoupon({ applies_to: { products: ['prod_other'] } });
+
+        await expect(
+          paymentService.getPricesWithTaxes({
+            productId: 'prod_premium',
+            prices: [],
+            promoCodeName: 'OTHERPRODUCT',
+            country: 'IT',
+          }),
+        ).rejects.toThrow(BadRequestError);
+      });
+
       test('When the amount off is in the currency of the prices, then that amount is taken off', async () => {
         mockPromoCodeCoupon({ percent_off: null, amount_off: 50, currency: 'eur' });
 

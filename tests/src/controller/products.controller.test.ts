@@ -1,13 +1,14 @@
 import { FastifyInstance } from 'fastify';
 import { closeServerAndDatabase, initializeServerAndDatabase } from '../utils/initializeServer';
-import { getUser, getValidAuthToken, newTier } from '../fixtures';
+import Stripe from 'stripe';
+import { getPromoCode, getUser, getValidAuthToken, newTier } from '../fixtures';
 import { UsersService } from '../../../src/services/users.service';
 import { TiersService } from '../../../src/services/tiers.service';
 import { ProductsService } from '../../../src/services/products.service';
 import { Service } from '../../../src/core/users/Tier';
 import Logger from '../../../src/Logger';
 import CacheService from '../../../src/services/cache.service';
-import { BadRequestError, NotFoundError } from '../../../src/errors/Errors';
+import { NotFoundError } from '../../../src/errors/Errors';
 import { UserType } from '../../../src/core/users/User';
 import { PaymentService } from '../../../src/services/payment.service';
 import { StripeAdapter } from '../../../src/infrastructure/adapters/stripe.adapter';
@@ -475,13 +476,19 @@ describe('Testing products endpoints', () => {
         ]);
       });
 
-      test('When a promo code with percent off is given, then the discount is applied to every price before the taxes', async () => {
-        const getPromoCodeSpy = jest.spyOn(PaymentService.prototype, 'getPromoCodeByName').mockResolvedValue({
-          promoCodeName: 'SUMMER20',
-          codeId: 'promo_id',
-          amountOff: null,
-          percentOff: 20,
+      const mockPromoCodeCoupon = (coupon: Partial<Stripe.Coupon>) => {
+        const promoCode = getPromoCode();
+        jest.spyOn(PaymentService.prototype, 'getPromoCode').mockResolvedValue({
+          ...promoCode,
+          promotion: {
+            type: 'coupon',
+            coupon: { ...(promoCode.promotion.coupon as Stripe.Coupon), applies_to: undefined, ...coupon },
+          },
         });
+      };
+
+      test('When a promo code with percent off is given, then the discount is applied to every price before the taxes', async () => {
+        mockPromoCodeCoupon({ percent_off: 20, amount_off: null, currency: null });
 
         const response = await app.inject({
           path: '/products/prod_premium/prices?currency=eur&country=ES&promoCodeName=SUMMER20',
@@ -493,17 +500,10 @@ describe('Testing products endpoints', () => {
           { tax: 1.68, amountWithTax: 9.68 },
           { tax: 16.8, amountWithTax: 96.8 },
         ]);
-        expect(getPromoCodeSpy).toHaveBeenCalledTimes(1);
-        expect(getPromoCodeSpy).toHaveBeenCalledWith('prod_premium', 'SUMMER20', 'eur');
       });
 
       test('When a promo code with amount off is given, then that amount is taken off every price', async () => {
-        jest.spyOn(PaymentService.prototype, 'getPromoCodeByName').mockResolvedValue({
-          promoCodeName: 'MINUS15',
-          codeId: 'promo_id',
-          amountOff: 1500,
-          percentOff: null,
-        });
+        mockPromoCodeCoupon({ percent_off: null, amount_off: 1500, currency: 'eur' });
 
         const response = await app.inject({
           path: '/products/prod_premium/prices?currency=eur&country=US&promoCodeName=MINUS15',
@@ -515,9 +515,7 @@ describe('Testing products endpoints', () => {
       });
 
       test('When the promo code is not valid for the product, then an error indicating so is returned', async () => {
-        jest
-          .spyOn(PaymentService.prototype, 'getPromoCodeByName')
-          .mockRejectedValue(new BadRequestError('Promo code WRONG is not valid'));
+        mockPromoCodeCoupon({ applies_to: { products: ['prod_other'] } });
 
         const response = await app.inject({
           path: '/products/prod_premium/prices?currency=eur&promoCodeName=WRONG',
