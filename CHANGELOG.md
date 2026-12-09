@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.2.0](https://github.com/internxt/payments-server/compare/v1.1.2...v1.2.0) (2026-12-09)
+
+
+### Features
+
+* show the final price of a plan with taxes ([af1dc31](https://github.com/internxt/payments-server/commit/af1dc31fb7a5c96c3b4f55bcee3a854fe501fc96))
+
+
+### Bug Fixes
+
+* **products:** apply coupons per price currency ([32dca00](https://github.com/internxt/payments-server/commit/32dca0038dcdb232108eb5548390c4d5d4fb0c2f))
+* **products:** match coupon discounts to Stripe ([4e21fca](https://github.com/internxt/payments-server/commit/4e21fcae149a7be11b08b1ca942a125be18297fd))
+* **products:** skip taxes without registration ([516ed4d](https://github.com/internxt/payments-server/commit/516ed4d6a46518f01e7c0290c11919f271a1f8af))
+* **products:** use billing country for price taxes ([4bb68dc](https://github.com/internxt/payments-server/commit/4bb68dc00a85913652bb3ad1a4178860b2cb0335))
+
 ## [1.1.2](https://github.com/internxt/payments-server/compare/v1.1.1...v1.1.2) (2026-12-09)
 
 
