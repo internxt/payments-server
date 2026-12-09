@@ -6,6 +6,12 @@ export class NotFoundSubscriptionError extends NotFoundError {
   }
 }
 
+export class UnlinkedCustomerError extends ConflictError {
+  constructor(customerId: string, userUuid: string) {
+    super(`Customer ${customerId} is not the customer linked to user ${userUuid}`);
+  }
+}
+
 export class RevokedPurchaseError extends BadRequestError {
   constructor(invoiceId: string) {
     super(`Purchase of invoice ${invoiceId} was refunded or disputed`);

@@ -129,13 +129,11 @@ export const createTestServices = (overrides: TestServiceOverrides = {}): TestSe
   const objectStorageWebhookHandler = new ObjectStorageWebhookHandler(objectStorageService, paymentService);
   const preCreatedUserService = new PreCreatedUserService(overrides.httpClient ?? createHttpClient(), config);
   const invoiceCompletedHandler = new InvoiceCompletedHandler({
-    determineLifetimeConditions,
+    applyUserTier,
     objectStorageWebhookHandler,
     paymentService,
-    storageService,
     tiersService,
     usersService,
-    cacheService,
     preCreatedUserService,
     stripeAdapter,
   });

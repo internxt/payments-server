@@ -8,6 +8,7 @@ import { MongoDBCouponsRepository } from './core/coupons/MongoDBCouponsRepositor
 import { MongoDBUsersCouponsRepository } from './core/coupons/MongoDBUsersCouponsRepository';
 import { DynamicConfigKey } from './core/infra/DynamicConfigRepository';
 import { MongoDBDynamicConfigRepository } from './core/infra/MongoDBDynamicConfigRepository';
+import { ApplyUserTier } from './core/users/ApplyUserTier';
 import { DetermineLifetimeConditions } from './core/users/DetermineLifetimeConditions';
 import { ResolvePlanToApply } from './core/users/ResolvePlanToApply';
 import { MongoDBDisplayBillingRepository } from './core/users/MongoDBDisplayBillingRepository';
@@ -129,15 +130,14 @@ export async function buildDependencies(config: AppConfig): Promise<Dependencies
 
   const determineLifetimeConditions = new DetermineLifetimeConditions(paymentService, tiersService, stripeAdapter);
   const determineUserTier = new ResolvePlanToApply(paymentService, tiersService, stripeAdapter);
+  const applyUserTier = new ApplyUserTier(determineUserTier, tiersService, usersService, cacheService);
   const objectStorageWebhookHandler = new ObjectStorageWebhookHandler(objectStorageService, paymentService);
   const invoiceCompletedHandler = new InvoiceCompletedHandler({
-    determineLifetimeConditions,
+    applyUserTier,
     objectStorageWebhookHandler,
     paymentService,
-    storageService,
     tiersService,
     usersService,
-    cacheService,
     preCreatedUserService,
     stripeAdapter,
   });
