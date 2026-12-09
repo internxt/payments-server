@@ -67,6 +67,12 @@ export class ExistingSubscriptionError extends ConflictError {
   }
 }
 
+export class CommitmentPlanChangeError extends ConflictError {
+  constructor() {
+    super('The plan cannot be changed until the annual commitment ends');
+  }
+}
+
 export class InvalidTaxIdError extends BadRequestError {
   constructor() {
     super('The provided Tax ID is invalid');

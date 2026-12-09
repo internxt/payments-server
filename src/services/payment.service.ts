@@ -15,6 +15,7 @@ import {
   MissingParametersError,
   PromoCodeIsNotValidError,
   ExistingSubscriptionError,
+  CommitmentPlanChangeError,
   InvalidTaxIdError,
   PaymentMethodNotFoundError,
   ClientSecretNotFoundError,
@@ -584,6 +585,7 @@ export class PaymentService {
     additionalOptions?: Partial<Stripe.SubscriptionUpdateParams>;
   }) {
     const individualActiveSubscription = await this.findIndividualActiveSubscription(customerId);
+    this.assertPlanCanChange(individualActiveSubscription);
 
     const newPrice = await this.provider.prices.retrieve(priceId, {
       expand: ['product'],
@@ -661,59 +663,29 @@ export class PaymentService {
    * Function to update the subscription price (change the plan)
    * @param customerId - The customer id
    * @param priceId - The price id
-   * @param couponCode - The coupon code
    * @returns updated subscription
    */
   async updateSubscriptionPrice(
-    {
-      customerId,
-      priceId,
-      couponCode,
-    }: {
-      customerId: CustomerId;
-      priceId: PriceId;
-      couponCode?: string;
-    },
+    { customerId, priceId }: { customerId: CustomerId; priceId: PriceId },
     userType: UserType = UserType.Individual,
   ) {
-    let is3DSecureRequired = false;
-    let clientSecret = '';
-
     const additionalOptions: Partial<Stripe.SubscriptionUpdateParams> = {
       billing_cycle_anchor: { type: 'now' },
-      ...(couponCode && { discounts: [{ coupon: couponCode }] }),
+      payment_behavior: 'pending_if_incomplete',
+      expand: ['latest_invoice.confirmation_secret'],
     };
 
     const updatedSubscription =
       userType === UserType.Individual
-        ? await this.updateIndividualSub({
-            customerId: customerId,
-            priceId: priceId,
-            additionalOptions,
-          })
-        : await this.updateBusinessSub({
-            customerId: customerId,
-            priceId: priceId,
-            additionalOptions,
-          });
+        ? await this.updateIndividualSub({ customerId, priceId, additionalOptions })
+        : await this.updateBusinessSub({ customerId, priceId, additionalOptions });
 
-    const latestInvoice = await this.provider.invoices.retrieve(updatedSubscription.latest_invoice as string, {
-      expand: ['payments.data.payment.payment_intent'],
-    });
-    const paymentIntent = latestInvoice.payments?.data[0]?.payment.payment_intent as Stripe.PaymentIntent | undefined;
-
-    if (
-      paymentIntent?.status === 'requires_action' &&
-      paymentIntent.next_action?.type === 'use_stripe_sdk' &&
-      paymentIntent.client_secret
-    ) {
-      is3DSecureRequired = true;
-      clientSecret = paymentIntent.client_secret;
-    }
+    const latestInvoice = updatedSubscription.latest_invoice as Stripe.Invoice | null;
+    const isPaymentPending = latestInvoice?.status === 'open';
 
     return {
-      is3DSecureRequired,
-      clientSecret,
+      is3DSecureRequired: isPaymentPending,
+      clientSecret: (isPaymentPending && latestInvoice?.confirmation_secret?.client_secret) || '',
     };
   }
 
@@ -1491,6 +1463,15 @@ export class PaymentService {
       type,
       value,
     });
+  }
+
+  private assertPlanCanChange(subscription: Subscription): void {
+    if (!this.hasAnnualCommitment(subscription.items.data[0].price)) return;
+
+    const { isElegibleForCancellation } = this.getAnnualCommitmentCancellationInfo(
+      this.mapToSubscriptionEntity(subscription),
+    );
+    if (!isElegibleForCancellation) throw new CommitmentPlanChangeError();
   }
 
   private hasAnnualCommitment(price: Stripe.Price): boolean {
