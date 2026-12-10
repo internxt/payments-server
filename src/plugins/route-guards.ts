@@ -1,6 +1,8 @@
 import { FastifyRequest } from 'fastify';
 import { type AppConfig } from '../config';
 import { ForbiddenError } from '../errors/Errors';
+import { CommitmentLifetimePurchaseError } from '../errors/PaymentErrors';
+import { type PaymentService } from '../services/payment.service';
 import { verifyRecaptcha } from '../utils/verifyRecaptcha';
 import { verifyUserToken } from '../utils/verifyUserToken';
 
@@ -11,6 +13,7 @@ export function createRouteGuards(
     AppConfig,
     'JWT_SECRET' | 'RECAPTCHA_V3_ENDPOINT' | 'RECAPTCHA_V3' | 'RECAPTCHA_V3_SCORE_THRESHOLD' | 'isProduction'
   >,
+  { paymentService }: { paymentService: PaymentService },
 ) {
   return {
     /**
@@ -33,6 +36,13 @@ export function createRouteGuards(
      */
     async verifyUserTokenHook(req: FastifyRequest<{ Body: { token: string; customerId: string } }>): Promise<void> {
       verifyUserToken(req.body.token, req.body.customerId, config.JWT_SECRET);
+    },
+
+    async verifyLifetimePurchaseHook(req: FastifyRequest<{ Body: { customerId: string } }>): Promise<void> {
+      const hasLockedAnnualCommitment = await paymentService.hasLockedAnnualCommitment(req.body.customerId);
+      if (hasLockedAnnualCommitment) {
+        throw new CommitmentLifetimePurchaseError();
+      }
     },
   };
 }
