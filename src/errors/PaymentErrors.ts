@@ -73,6 +73,12 @@ export class CommitmentPlanChangeError extends ConflictError {
   }
 }
 
+export class CommitmentLifetimePurchaseError extends ConflictError {
+  constructor() {
+    super('A lifetime plan cannot be bought until the annual commitment ends');
+  }
+}
+
 export class PlanChangePaymentDeclinedError extends BadRequestError {
   constructor(message = 'The payment of the new plan was declined') {
     super(message);

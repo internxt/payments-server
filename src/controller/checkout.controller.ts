@@ -19,7 +19,7 @@ export function checkoutController({
   preCreatedUserService,
   confirmationTokenService,
   config,
-  routeGuards: { verifyCaptchaHook, verifyUserTokenHook },
+  routeGuards: { verifyCaptchaHook, verifyUserTokenHook, verifyLifetimePurchaseHook },
 }: Pick<
   Dependencies,
   | 'usersService'
@@ -271,7 +271,7 @@ export function checkoutController({
             timeWindow: '1 hour',
           },
         },
-        preHandler: [verifyCaptchaHook, verifyUserTokenHook],
+        preHandler: [verifyCaptchaHook, verifyUserTokenHook, verifyLifetimePurchaseHook],
       },
       async (req, res): Promise<PaymentIntent> => {
         const userUuid = req.user?.payload?.uuid;

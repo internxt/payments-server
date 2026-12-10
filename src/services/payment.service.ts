@@ -1471,13 +1471,26 @@ export class PaymentService {
     });
   }
 
+  async hasLockedAnnualCommitment(customerId: CustomerId): Promise<boolean> {
+    const subscription = await this.findIndividualActiveSubscription(customerId).catch((error) => {
+      if (error instanceof NotFoundSubscriptionError) return null;
+      throw error;
+    });
+
+    return subscription !== null && this.isLockedByAnnualCommitment(subscription);
+  }
+
   private assertPlanCanChange(subscription: Subscription): void {
-    if (!this.hasAnnualCommitment(subscription.items.data[0].price)) return;
+    if (this.isLockedByAnnualCommitment(subscription)) throw new CommitmentPlanChangeError();
+  }
+
+  private isLockedByAnnualCommitment(subscription: Subscription): boolean {
+    if (!this.hasAnnualCommitment(subscription.items.data[0].price)) return false;
 
     const { isElegibleForCancellation } = this.getAnnualCommitmentCancellationInfo(
       this.mapToSubscriptionEntity(subscription),
     );
-    if (!isElegibleForCancellation) throw new CommitmentPlanChangeError();
+    return !isElegibleForCancellation;
   }
 
   private hasAnnualCommitment(price: Stripe.Price): boolean {
