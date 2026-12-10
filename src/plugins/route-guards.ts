@@ -38,8 +38,18 @@ export function createRouteGuards(
       verifyUserToken(req.body.token, req.body.customerId, config.JWT_SECRET);
     },
 
-    async verifyLifetimePurchaseHook(req: FastifyRequest<{ Body: { customerId: string } }>): Promise<void> {
-      const hasLockedAnnualCommitment = await paymentService.hasLockedAnnualCommitment(req.body.customerId);
+    /**
+     * Fastify `preHandler` for lifetime purchases. Reads the customer from the payments `token` in the body, so it
+     * does not depend on `verifyUserTokenHook` running first.
+     *
+     * @throws {ForbiddenError} When the token is invalid, has expired or belongs to another customer.
+     * @throws {CommitmentLifetimePurchaseError} When the customer is past the first month of an annual commitment.
+     */
+    async verifyLifetimePurchaseHook(
+      req: FastifyRequest<{ Body: { token: string; customerId: string } }>,
+    ): Promise<void> {
+      const customerId = verifyUserToken(req.body.token, req.body.customerId, config.JWT_SECRET);
+      const hasLockedAnnualCommitment = await paymentService.hasLockedAnnualCommitment(customerId);
       if (hasLockedAnnualCommitment) {
         throw new CommitmentLifetimePurchaseError();
       }
