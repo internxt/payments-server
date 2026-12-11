@@ -29,8 +29,8 @@ import { UserFeaturesOverridesService } from '../../../src/services/userFeatures
 import { KlaviyoTrackingService } from '../../../src/services/klaviyo.service';
 import { PreCreatedUserService } from '../../../src/services/preCreatedUser.service';
 import { createHttpClient } from '../../../src/infrastructure/http/httpClient';
-import { STRIPE_API_VERSION } from '../../../src/constants';
 import { StripeAdapter } from '../../../src/infrastructure/adapters/stripe.adapter';
+import { createStripeClient } from '../../../src/app/integrations/stripe/client';
 
 const config = loadConfig();
 
@@ -88,7 +88,8 @@ const createRepositories = (): TestRepositories => ({
 export const createTestServices = (overrides: TestServiceOverrides = {}): TestServices & TestRepositories => {
   const repositories = createRepositories();
 
-  const stripe = overrides.stripe ?? new Stripe(config.STRIPE_SECRET_KEY, { apiVersion: STRIPE_API_VERSION });
+  const stripe =
+    overrides.stripe ?? createStripeClient({ secretKey: config.STRIPE_SECRET_KEY, appVersion: config.appVersion });
   const stripeAdapter = new StripeAdapter(stripe);
   const paymentService = new PaymentService(
     stripe,
