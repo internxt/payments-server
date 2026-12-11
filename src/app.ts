@@ -18,6 +18,7 @@ export async function buildApp(deps: Dependencies): Promise<FastifyInstance> {
   const fastify = Fastify({
     loggerInstance: Logger,
     genReqId: () => randomUUID(),
+    trustProxy: deps.config.TRUST_PROXY,
   });
 
   fastify.addHook('onRequest', (request, _reply, done) => runWithLogContext({ reqId: request.id }, done));

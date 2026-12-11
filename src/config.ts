@@ -40,6 +40,7 @@ type RequiredVariable = (typeof BASE_REQUIRED_VARIABLES)[number] | (typeof TEST_
 type EnvVariables = Record<RequiredVariable, string> & {
   KLAVIYO_API_KEY?: string;
   KLAVIYO_BASE_URL?: string;
+  TRUST_PROXY?: string;
 };
 
 export type AppConfig = EnvVariables & {
@@ -54,12 +55,18 @@ export type AppConfig = EnvVariables & {
  * @throws {Error} When a mandatory variable is undefined.
  */
 export function loadConfig(): AppConfig {
-  const { NODE_ENV } = process.env;
+  const { NODE_ENV, TRUST_PROXY } = process.env;
   const variablesToCheck = NODE_ENV === 'test' ? TEST_REQUIRED_VARIABLES : BASE_REQUIRED_VARIABLES;
   const undefinedMandatoryVariables = variablesToCheck.filter((key) => !process.env[key]);
 
   if (undefinedMandatoryVariables.length) {
     throw new Error(`Some mandatory variables are undefined: ${undefinedMandatoryVariables.join(' - ')}.`);
+  }
+
+  if (TRUST_PROXY?.split(',').some((entry) => /^\d+$/.test(entry.trim()))) {
+    throw new Error(
+      'TRUST_PROXY does not accept a hop count. Use IPs, CIDRs or loopback/linklocal/uniquelocal, comma-separated.',
+    );
   }
 
   return {
