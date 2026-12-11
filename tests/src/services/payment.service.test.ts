@@ -34,6 +34,8 @@ import {
   SubscriptionNotEligibleForEarlyChargeError,
   NotFoundSubscriptionError,
   InvalidTaxIdError,
+  CommitmentPlanChangeError,
+  PlanChangePaymentDeclinedError,
 } from '../../../src/errors/PaymentErrors';
 
 describe('Payments Service tests', () => {
@@ -1631,38 +1633,71 @@ describe('Payments Service tests', () => {
   });
 
   describe('Changing the subscription plan', () => {
-    const mockPlanChange = (latestInvoicePaymentIntent?: Partial<Stripe.PaymentIntent>) => {
-      const subscription = getCreatedSubscription();
-      jest.spyOn(paymentService, 'getActiveSubscriptions').mockResolvedValue([subscription as any]);
+    const subscriptionWith = ({
+      annualCommitment,
+      startedDaysAgo,
+    }: {
+      annualCommitment: boolean;
+      startedDaysAgo: number;
+    }): Stripe.Subscription => {
+      const subscription = getCreatedSubscription({
+        status: 'active',
+        start_date: dayjs().subtract(startedDaysAgo, 'day').unix(),
+      });
+      const [item] = subscription.items.data;
+      return {
+        ...subscription,
+        items: {
+          ...subscription.items,
+          data: [
+            {
+              ...item,
+              price: { ...item.price, metadata: annualCommitment ? { annualCommitment: 'true' } : {} },
+            },
+          ],
+        },
+      };
+    };
+
+    const mockPlanChange = ({
+      currentSubscription = subscriptionWith({ annualCommitment: false, startedDaysAgo: 90 }),
+      pendingPayment,
+    }: {
+      currentSubscription?: Stripe.Subscription;
+      pendingPayment?: Partial<Stripe.PaymentIntent>;
+    } = {}) => {
+      jest.spyOn(paymentService, 'getActiveSubscriptions').mockResolvedValue([currentSubscription as any]);
       jest
         .spyOn(stripe.prices, 'retrieve')
         .mockResolvedValue(getPrice({ product: getProduct({ params: { metadata: {} } }) }) as any);
       jest.spyOn(stripe.invoices, 'retrieve').mockResolvedValue({
+        id: 'in_plan_change',
+        status: pendingPayment ? 'open' : 'paid',
         payments: {
-          data: latestInvoicePaymentIntent
-            ? [{ payment: { type: 'payment_intent', payment_intent: latestInvoicePaymentIntent } }]
-            : [],
+          data: pendingPayment ? [{ payment: { type: 'payment_intent', payment_intent: pendingPayment } }] : [],
         },
       } as any);
-      return jest.spyOn(stripe.subscriptions, 'update').mockResolvedValue(subscription as any);
+      return jest
+        .spyOn(stripe.subscriptions, 'update')
+        .mockResolvedValue({ ...currentSubscription, latest_invoice: 'in_plan_change' } as any);
     };
 
-    test('When the plan is changed with a coupon, then the coupon is applied to the subscription', async () => {
+    test('When the plan is changed, then the new plan only takes effect once its payment is completed', async () => {
       const updateSpy = mockPlanChange();
 
-      await paymentService.updateSubscriptionPrice({
-        customerId: 'cus_test',
-        priceId: 'price_new',
-        couponCode: 'coupon_1',
-      });
+      await paymentService.updateSubscriptionPrice({ customerId: 'cus_test', priceId: 'price_new' });
 
       expect(updateSpy).toHaveBeenCalledWith(
         expect.any(String),
-        expect.objectContaining({ discounts: [{ coupon: 'coupon_1' }], billing_cycle_anchor: { type: 'now' } }),
+        expect.objectContaining({
+          payment_behavior: 'pending_if_incomplete',
+          proration_behavior: 'none',
+          billing_cycle_anchor: { type: 'now' },
+        }),
       );
     });
 
-    test('When the plan is changed without a coupon, then the current discounts of the subscription are kept', async () => {
+    test('When the plan is changed, then the current discounts of the subscription are kept', async () => {
       const updateSpy = mockPlanChange();
 
       await paymentService.updateSubscriptionPrice({ customerId: 'cus_test', priceId: 'price_new' });
@@ -1670,11 +1705,9 @@ describe('Payments Service tests', () => {
       expect(updateSpy.mock.calls[0][1]).not.toHaveProperty('discounts');
     });
 
-    test('When the payment of the new plan needs 3D Secure, then the secret to confirm it is returned', async () => {
+    test('When the bank asks the user to confirm the payment of the new plan, then the secret to confirm it is returned', async () => {
       mockPlanChange({
-        status: 'requires_action',
-        next_action: { type: 'use_stripe_sdk' } as Stripe.PaymentIntent.NextAction,
-        client_secret: 'pi_secret',
+        pendingPayment: { status: 'requires_action', client_secret: 'pi_secret' },
       });
 
       const result = await paymentService.updateSubscriptionPrice({ customerId: 'cus_test', priceId: 'price_new' });
@@ -1682,12 +1715,47 @@ describe('Payments Service tests', () => {
       expect(result).toStrictEqual({ is3DSecureRequired: true, clientSecret: 'pi_secret' });
     });
 
-    test('When the payment of the new plan succeeds without extra steps, then 3D Secure is not requested', async () => {
-      mockPlanChange({ status: 'succeeded', next_action: null, client_secret: 'pi_secret' });
+    test('When the new plan is paid at once, then the user is not asked to confirm the payment', async () => {
+      mockPlanChange();
 
       const result = await paymentService.updateSubscriptionPrice({ customerId: 'cus_test', priceId: 'price_new' });
 
       expect(result).toStrictEqual({ is3DSecureRequired: false, clientSecret: '' });
+    });
+
+    test('When the card of the user is declined, then the user is told why the plan was not changed', async () => {
+      mockPlanChange({
+        pendingPayment: {
+          status: 'requires_payment_method',
+          client_secret: 'pi_secret',
+          last_payment_error: { message: 'Your card was declined.', type: 'card_error' },
+        },
+      });
+
+      await expect(
+        paymentService.updateSubscriptionPrice({ customerId: 'cus_test', priceId: 'price_new' }),
+      ).rejects.toThrow(new PlanChangePaymentDeclinedError('Your card was declined.'));
+    });
+
+    test('When the user is in the middle of an annual commitment, then the plan is not changed', async () => {
+      const updateSpy = mockPlanChange({
+        currentSubscription: subscriptionWith({ annualCommitment: true, startedDaysAgo: 90 }),
+      });
+
+      await expect(
+        paymentService.updateSubscriptionPrice({ customerId: 'cus_test', priceId: 'price_new' }),
+      ).rejects.toThrow(CommitmentPlanChangeError);
+      expect(updateSpy).not.toHaveBeenCalled();
+    });
+
+    test('When the user is in the first month of an annual commitment, then the plan can be changed', async () => {
+      const updateSpy = mockPlanChange({
+        currentSubscription: subscriptionWith({ annualCommitment: true, startedDaysAgo: 10 }),
+      });
+
+      await paymentService.updateSubscriptionPrice({ customerId: 'cus_test', priceId: 'price_new' });
+
+      expect(updateSpy).toHaveBeenCalled();
     });
   });
 
