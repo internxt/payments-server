@@ -3,7 +3,6 @@ import { MongoClient } from 'mongodb';
 import Stripe from 'stripe';
 
 import { type AppConfig } from './config';
-import { STRIPE_API_VERSION } from './constants';
 import { MongoDBCouponsRepository } from './core/coupons/MongoDBCouponsRepository';
 import { MongoDBUsersCouponsRepository } from './core/coupons/MongoDBUsersCouponsRepository';
 import { DynamicConfigKey } from './core/infra/DynamicConfigRepository';
@@ -37,6 +36,7 @@ import { UserFeaturesOverridesService } from './services/userFeaturesOverride.se
 import { UsersService } from './services/users.service';
 import { ObjectStorageWebhookHandler } from './webhooks/events/ObjectStorageWebhookHandler';
 import { InvoiceCompletedHandler } from './webhooks/events/invoices/InvoiceCompletedHandler';
+import { createStripeClient } from './app/integrations/stripe/client';
 
 export interface Dependencies {
   config: AppConfig;
@@ -80,7 +80,10 @@ export async function buildDependencies(config: AppConfig): Promise<Dependencies
   let stripeAdapter: StripeAdapter;
   try {
     const stripeKeyOverride = await dynamicConfigRepository.get(DynamicConfigKey.StripeKey);
-    stripe = new Stripe(stripeKeyOverride ?? config.STRIPE_SECRET_KEY, { apiVersion: STRIPE_API_VERSION });
+    stripe = createStripeClient({
+      secretKey: stripeKeyOverride ?? config.STRIPE_SECRET_KEY,
+      appVersion: config.appVersion,
+    });
     stripeAdapter = new StripeAdapter(stripe);
     await stripeAdapter.syncTaxRegistrations();
   } catch (error) {

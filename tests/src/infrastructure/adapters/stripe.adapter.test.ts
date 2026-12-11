@@ -20,9 +20,10 @@ import { PRODUCT_BASE } from '../../fixtures/stripe-base.generated';
 import { Subscription, SubscriptionStatus } from '../../../../src/infrastructure/domain/entities/subscription';
 import { Invoice, InvoiceStatus } from '../../../../src/infrastructure/domain/entities/invoice';
 import { InvoiceItems } from '../../../../src/infrastructure/domain/entities/invoiceItems';
-import { EU_COUNTRIES, STRIPE_API_VERSION } from '../../../../src/constants';
+import { EU_COUNTRIES } from '../../../../src/constants';
+import { createStripeClient } from '../../../../src/app/integrations/stripe/client';
 
-const stripe = new Stripe('sk_test_stripe_adapter', { apiVersion: STRIPE_API_VERSION });
+const stripe = createStripeClient({ secretKey: 'sk_test_stripe_adapter', appVersion: '1.0.0' });
 const stripeAdapter = new StripeAdapter(stripe);
 
 describe('Stripe Adapter', () => {

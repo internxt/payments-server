@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const BASE_REQUIRED_VARIABLES = [
   'NODE_ENV',
@@ -43,6 +45,7 @@ type EnvVariables = Record<RequiredVariable, string> & {
 };
 
 export type AppConfig = EnvVariables & {
+  appVersion: string;
   isProduction: boolean;
   isDevelopment: boolean;
   isTest: boolean;
@@ -62,8 +65,13 @@ export function loadConfig(): AppConfig {
     throw new Error(`Some mandatory variables are undefined: ${undefinedMandatoryVariables.join(' - ')}.`);
   }
 
+  const { version: appVersion }: { version: string } = JSON.parse(
+    readFileSync(join(__dirname, '..', 'package.json'), 'utf8'),
+  );
+
   return {
     ...(process.env as EnvVariables),
+    appVersion,
     isProduction: NODE_ENV === 'production',
     isDevelopment: NODE_ENV === 'development',
     isTest: NODE_ENV === 'test',
