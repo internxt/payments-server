@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/internxt/payments-server/compare/v1.2.0...v1.3.0) (2026-12-11)
+
+
+### Features
+
+* report the real billing period of the user subscription ([ad49cbc](https://github.com/internxt/payments-server/commit/ad49cbc203ba36bdfbfa9cc5973f2d81d9e180d8))
+
 ## [1.2.0](https://github.com/internxt/payments-server/compare/v1.1.2...v1.2.0) (2026-12-09)
 
 
