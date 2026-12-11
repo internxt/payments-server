@@ -61,6 +61,12 @@ interface TaxLocation {
   postalCode?: string | null;
 }
 
+const RENEWAL_PERIOD_BY_YEARS: Record<number, RenewalPeriod> = {
+  1: RenewalPeriod.Annually,
+  2: RenewalPeriod.Biennially,
+  3: RenewalPeriod.Triennially,
+};
+
 export class PaymentService {
   constructor(
     private readonly provider: Stripe,
@@ -942,7 +948,10 @@ export class PaymentService {
           subscription.plan.metadata.maxSpaceBytes,
       ) || 0;
     const item = subscription.items.data[0] as Stripe.SubscriptionItem;
-    const hasAnnualCommitment = this.hasAnnualCommitment(item.price);
+    const { price } = item;
+    const hasAnnualCommitment = this.hasAnnualCommitment(price);
+    const itemInterval = hasAnnualCommitment ? 'year' : (price.recurring?.interval as 'year' | 'month');
+    const intervalCount = hasAnnualCommitment ? 1 : (price.recurring?.interval_count ?? 1);
     const subscriptionEntity = this.mapToSubscriptionEntity(subscription);
     const commitment = hasAnnualCommitment ? this.getAnnualCommitmentCancellationInfo(subscriptionEntity) : null;
     const enabledTaxes =
@@ -972,10 +981,7 @@ export class PaymentService {
       isTeam: !!subscription.plan.product.metadata.is_teams,
       paymentInterval: subscription.plan.nickname,
       isLifetime: false,
-      renewalPeriod: this.getRenewalPeriod(
-        subscription.plan.intervalCount,
-        hasAnnualCommitment ? 'year' : subscription.plan.interval,
-      ),
+      renewalPeriod: this.getRenewalPeriod(itemInterval, intervalCount),
       commitment: {
         enabled: hasAnnualCommitment,
         remainingMonths: commitment?.remainingMonths,
@@ -1001,15 +1007,13 @@ export class PaymentService {
       },
     };
 
-    const { price } = subscription.items.data[0];
-    const itemInterval = hasAnnualCommitment ? 'year' : price.recurring?.interval;
-
     return {
       type: 'subscription',
       subscriptionId: subscription.id,
       amount: price.unit_amount!,
       currency: price.currency,
       interval: itemInterval,
+      intervalCount,
       nextPayment: subscription.items.data[0].current_period_end,
       amountAfterCoupon: upcomingInvoice.total,
       priceId: price.id,
@@ -1353,16 +1357,10 @@ export class PaymentService {
     return monthlyPrice;
   }
 
-  private getRenewalPeriod(intervalCount: number, interval: string): RenewalPeriod {
-    let renewalPeriod = RenewalPeriod.Monthly;
+  private getRenewalPeriod(interval: 'year' | 'month', intervalCount: number): RenewalPeriod {
+    if (interval === 'month') return RenewalPeriod.Monthly;
 
-    if (interval === 'month' && intervalCount === 6) {
-      renewalPeriod = RenewalPeriod.Semiannually;
-    } else if (interval === 'year') {
-      renewalPeriod = RenewalPeriod.Annually;
-    }
-
-    return renewalPeriod;
+    return RENEWAL_PERIOD_BY_YEARS[intervalCount] ?? RenewalPeriod.Annually;
   }
 
   /**

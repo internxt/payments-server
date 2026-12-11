@@ -2,8 +2,9 @@ import { UserType } from '../core/users/User';
 
 export enum RenewalPeriod {
   Monthly = 'monthly',
-  Semiannually = 'semiannually',
   Annually = 'annually',
+  Biennially = 'biennially',
+  Triennially = 'triennially',
   Lifetime = 'lifetime',
 }
 

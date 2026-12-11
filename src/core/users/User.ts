@@ -31,6 +31,7 @@ export type UserSubscription =
       currency: string;
       amountAfterCoupon?: number;
       interval: 'year' | 'month';
+      intervalCount: number;
       nextPayment: number;
       priceId: string;
       productId?: string;
