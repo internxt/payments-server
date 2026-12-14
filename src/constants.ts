@@ -34,6 +34,5 @@ export const EU_COUNTRIES = [
   'ES',
   'SE',
 ];
-export const STRIPE_API_VERSION = '2026-09-30.endive';
 export const CONFIRMATION_TOKEN_MAX_AGE_IN_MINUTES = 15;
 export const PAYMENTS_TOKEN_EXPIRATION = '6h';
