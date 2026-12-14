@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/internxt/payments-server/compare/v1.3.0...v1.3.1) (2026-12-14)
+
+
+### Code Refactoring
+
+* create the stripe client in one place ([5cca5b9](https://github.com/internxt/payments-server/commit/5cca5b9e1cd9b374fa48c40e4687dbd45521fe26))
+
 ## [1.3.0](https://github.com/internxt/payments-server/compare/v1.2.0...v1.3.0) (2026-12-11)
 
 
