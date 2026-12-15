@@ -4,13 +4,12 @@ import { InvalidConfirmationTokenError, UserNotFoundError } from '../../errors/P
 import { Customer, CreateCustomerParams, UpdateCustomerParams } from '../domain/entities/customer';
 import { PaymentMethod } from '../domain/entities/paymentMethod';
 
-import { Price } from '../domain/entities/price';
 import { Subscription, SubscriptionStatus } from '../domain/entities/subscription';
 import { Invoice, InvoiceStatus } from '../domain/entities/invoice';
 import { InvoiceItems } from '../domain/entities/invoiceItems';
 import { EU_COUNTRIES } from '../../constants';
 import { ConfirmationToken } from '../domain/entities/confirmationToken';
-import { ChargeStatus, PaidInvoice, PriceStorage } from '../domain/types';
+import { ChargeStatus, PaidInvoice } from '../domain/types';
 import { getInvoicePriceId, getInvoiceProductId } from '../../utils/invoice';
 
 const STRIPE_PAGE_SIZE = 100;
@@ -132,15 +131,6 @@ export class StripeAdapter {
         },
       ];
     });
-  }
-
-  async getPriceStorage(priceId: Price['id']): Promise<PriceStorage> {
-    const price = await this.provider.prices.retrieve(priceId);
-
-    return {
-      productId: typeof price.product === 'string' ? price.product : price.product.id,
-      maxSpaceBytes: Number(price.metadata?.maxSpaceBytes),
-    };
   }
 
   async getChargeStatus({

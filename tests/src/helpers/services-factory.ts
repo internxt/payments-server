@@ -129,7 +129,7 @@ export const createTestServices = (overrides: TestServiceOverrides = {}): TestSe
   });
   const objectStorageService = new ObjectStorageService(paymentService, config, axios);
   const determineLifetimeConditions = new DetermineLifetimeConditions(paymentService, tiersService, stripeAdapter);
-  const resolvePlanToApply = new ResolvePlanToApply(paymentService, tiersService, stripeAdapter);
+  const resolvePlanToApply = new ResolvePlanToApply(paymentService, tiersService, stripeAdapter, stripeProvider);
   const applyUserTier = new ApplyUserTier(resolvePlanToApply, tiersService, usersService, cacheService);
   const objectStorageWebhookHandler = new ObjectStorageWebhookHandler(objectStorageService, paymentService);
   const preCreatedUserService = new PreCreatedUserService(overrides.httpClient ?? createHttpClient(), config);

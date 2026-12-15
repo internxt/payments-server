@@ -136,7 +136,7 @@ export async function buildDependencies(config: AppConfig): Promise<Dependencies
   const klaviyoTrackingService = new KlaviyoTrackingService(config);
 
   const determineLifetimeConditions = new DetermineLifetimeConditions(paymentService, tiersService, stripeAdapter);
-  const determineUserTier = new ResolvePlanToApply(paymentService, tiersService, stripeAdapter);
+  const determineUserTier = new ResolvePlanToApply(paymentService, tiersService, stripeAdapter, stripeProvider);
   const applyUserTier = new ApplyUserTier(determineUserTier, tiersService, usersService, cacheService);
   const objectStorageWebhookHandler = new ObjectStorageWebhookHandler(objectStorageService, paymentService);
   const invoiceCompletedHandler = new InvoiceCompletedHandler({

@@ -215,6 +215,22 @@ describe('Available prices of a product', () => {
 });
 
 describe('Price by id', () => {
+  test('When the price is not sold in the requested currency, then it is returned in its own currency', async () => {
+    const stripePrice = getPrice({
+      currency: 'usd',
+      unit_amount: 1099,
+      product: 'prod_test',
+      currency_options: {},
+    });
+    jest.spyOn(stripe.prices, 'retrieve').mockResolvedValue(stripePrice as any);
+
+    const price = await stripePrices.getById(stripePrice.id, 'eur');
+
+    expect(price.currency).toBe('usd');
+    expect(price.amount).toBe(1099);
+    expect(price.decimalAmount).toBe(10.99);
+  });
+
   test('When the price is named after a plan, then the plan name is kept', async () => {
     const stripePrice = getPrice({
       metadata: { maxSpaceBytes: '2199023255552', type: 'individual', name: 'ultimate' },

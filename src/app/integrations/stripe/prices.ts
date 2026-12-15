@@ -57,7 +57,8 @@ export class StripePrices {
 
     const isBusinessPrice = price.metadata?.type === 'business';
     const businessSeats = isBusinessPrice ? this.getBusinessSeats(price) : undefined;
-    const unitAmount = price.currency_options![currency].unit_amount as number;
+    const priceCurrency = price.currency_options?.[currency] ? currency : price.currency;
+    const unitAmount = (price.currency_options?.[priceCurrency]?.unit_amount ?? price.unit_amount) as number;
 
     return Price.toDomain({
       id: price.id,
@@ -67,7 +68,7 @@ export class StripePrices {
       commitmentPlan: this.hasAnnualCommitment(price),
       recurring: price.type === 'recurring',
       amount: unitAmount,
-      currency,
+      currency: priceCurrency,
       decimalAmount: unitAmount / 100,
       type: isBusinessPrice ? UserType.Business : UserType.Individual,
       planName: price.metadata.name || undefined,

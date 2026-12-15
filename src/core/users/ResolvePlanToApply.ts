@@ -1,3 +1,4 @@
+import { StripeProvider } from '../../app/integrations/stripe/provider';
 import { FREE_PLAN_BYTES_SPACE } from '../../constants';
 import { BadRequestError, NotFoundError } from '../../errors/Errors';
 import { NotFoundSubscriptionError, RevokedPurchaseError } from '../../errors/PaymentErrors';
@@ -17,6 +18,7 @@ export class ResolvePlanToApply {
     private readonly paymentService: PaymentService,
     private readonly tiersService: TiersService,
     private readonly stripeAdapter: StripeAdapter,
+    private readonly stripe: StripeProvider,
   ) {}
 
   async resolve(user: User, purchase: PlanPurchase): Promise<PlanToApply> {
@@ -46,16 +48,16 @@ export class ResolvePlanToApply {
 
     if (!subscription) return null;
 
-    const price = await this.stripeAdapter.getPriceStorage(subscription.priceId);
+    const price = await this.stripe.prices.getById(subscription.priceId);
     const tier = await this.findTier(price.productId, 'subscription');
 
     if (tier) {
       return { billingType: 'subscription', tier, maxSpaceBytes: tier.featuresPerService[Service.Drive].maxSpaceBytes };
     }
 
-    if (!this.hasValidSpace(price.maxSpaceBytes)) return null;
+    if (!this.hasValidSpace(price.bytes)) return null;
 
-    return { billingType: 'subscription', tier: null, maxSpaceBytes: price.maxSpaceBytes };
+    return { billingType: 'subscription', tier: null, maxSpaceBytes: price.bytes };
   }
 
   private async fromLifetimes(user: User, invoiceId: PaidInvoice['id']): Promise<PlanToApply | null> {

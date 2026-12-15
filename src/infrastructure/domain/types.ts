@@ -20,8 +20,3 @@ export interface ChargeStatus {
   refunded: boolean;
   disputed: boolean;
 }
-
-export interface PriceStorage {
-  productId: string;
-  maxSpaceBytes: number;
-}

@@ -542,28 +542,6 @@ describe('Stripe Adapter', () => {
     });
   });
 
-  describe('Getting the storage of a price', () => {
-    test('When the price sets its storage, then the storage and the product of the price are returned', async () => {
-      jest
-        .spyOn(stripe.prices, 'retrieve')
-        .mockResolvedValue(getPrice({ product: 'prod_storage', metadata: { maxSpaceBytes: '2000' } }) as any);
-
-      const priceStorage = await stripeAdapter.getPriceStorage('price_storage');
-
-      expect(priceStorage).toStrictEqual({ productId: 'prod_storage', maxSpaceBytes: 2000 });
-    });
-
-    test('When the price does not set its storage, then no valid storage is returned', async () => {
-      jest
-        .spyOn(stripe.prices, 'retrieve')
-        .mockResolvedValue(getPrice({ product: 'prod_without_storage', metadata: {} }) as any);
-
-      const { maxSpaceBytes } = await stripeAdapter.getPriceStorage('price_without_storage');
-
-      expect(maxSpaceBytes).toBeNaN();
-    });
-  });
-
   describe('Checking the status of a charge', () => {
     test('When the payment was made outside Stripe, then there is no charge to check', async () => {
       const status = await stripeAdapter.getChargeStatus({ chargeId: undefined, paymentIntentId: undefined });
