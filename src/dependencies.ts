@@ -5,8 +5,6 @@ import Stripe from 'stripe';
 import { type AppConfig } from './config';
 import { MongoDBCouponsRepository } from './core/coupons/MongoDBCouponsRepository';
 import { MongoDBUsersCouponsRepository } from './core/coupons/MongoDBUsersCouponsRepository';
-import { DynamicConfigKey } from './core/infra/DynamicConfigRepository';
-import { MongoDBDynamicConfigRepository } from './core/infra/MongoDBDynamicConfigRepository';
 import { ApplyUserTier } from './core/users/ApplyUserTier';
 import { DetermineLifetimeConditions } from './core/users/DetermineLifetimeConditions';
 import { ResolvePlanToApply } from './core/users/ResolvePlanToApply';
@@ -74,14 +72,12 @@ export async function buildDependencies(config: AppConfig): Promise<Dependencies
   const tiersRepository = new MongoDBTiersRepository(mongoClient);
   const usersTiersRepository = new MongoDBUsersTiersRepository(mongoClient);
   const userFeatureOverridesRepository = new MongoDBUserFeatureOverridesRepository(mongoClient);
-  const dynamicConfigRepository = new MongoDBDynamicConfigRepository(mongoClient);
 
   let stripe: Stripe;
   let stripeAdapter: StripeAdapter;
   try {
-    const stripeKeyOverride = await dynamicConfigRepository.get(DynamicConfigKey.StripeKey);
     stripe = createStripeClient({
-      secretKey: stripeKeyOverride ?? config.STRIPE_SECRET_KEY,
+      secretKey: config.STRIPE_SECRET_KEY,
       appVersion: config.appVersion,
     });
     stripeAdapter = new StripeAdapter(stripe);
