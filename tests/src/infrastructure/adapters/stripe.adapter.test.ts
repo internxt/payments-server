@@ -358,6 +358,17 @@ describe('Stripe Adapter', () => {
         limit: 20,
       });
     });
+
+    test('When getting the preview products, then the products marked for preview are searched', async () => {
+      const searchSpy = jest.spyOn(stripe.products, 'search').mockResolvedValue({ data: [] } as any);
+
+      await stripeAdapter.getProducts(UserType.Individual, true);
+
+      expect(searchSpy).toHaveBeenCalledWith({
+        query: "active:'true' AND metadata['show_preview']:'1' AND metadata['type']:'individual'",
+        limit: 20,
+      });
+    });
   });
 
   describe('Get prices by product', () => {
@@ -485,6 +496,19 @@ describe('Stripe Adapter', () => {
       const prices = await stripeAdapter.getPricesByProductId('prod_premium', 'eur');
 
       expect(prices).toStrictEqual([]);
+    });
+
+    test('When the preview prices are requested, then only the prices and products marked for preview are returned', async () => {
+      const previewProduct = { ...shownProduct, metadata: { show: '0', show_preview: '1' } };
+      const previewPrice = getPrice({ product: previewProduct, metadata: { show: '0', show_preview: '1' } });
+      const shownOnlyPrice = getPrice({ product: previewProduct, metadata: { show: '1' } });
+      jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [previewPrice, shownOnlyPrice] } as any);
+
+      const previewPrices = await stripeAdapter.getPricesByProductId('prod_premium', 'eur', true);
+      const shownPrices = await stripeAdapter.getPricesByProductId('prod_premium', 'eur');
+
+      expect(previewPrices.map((price) => price.id)).toStrictEqual([previewPrice.id]);
+      expect(shownPrices).toStrictEqual([]);
     });
 
     test('When the product is archived, then none of its prices are returned', async () => {

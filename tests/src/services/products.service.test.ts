@@ -401,9 +401,20 @@ describe('Products Service Tests', () => {
 
       const products = await productsService.getAvailableProducts(UserType.Individual, 'brl');
 
-      expect(getProductsSpy).toHaveBeenCalledWith(UserType.Individual);
-      expect(getPricesSpy).toHaveBeenCalledWith(product.id, 'brl');
+      expect(getProductsSpy).toHaveBeenCalledWith(UserType.Individual, false);
+      expect(getPricesSpy).toHaveBeenCalledWith(product.id, 'brl', false);
       expect(products[0].prices[0].currency).toBe('brl');
+    });
+
+    it('When getting the preview catalog, then the preview products are returned with their preview prices', async () => {
+      const product = getProduct({ params: { name: 'Premium' } });
+      const getProductsSpy = jest.spyOn(stripeAdapter, 'getProducts').mockResolvedValue([product]);
+      const getPricesSpy = jest.spyOn(stripeAdapter, 'getPricesByProductId').mockResolvedValue([priceOf(product.id)]);
+
+      await productsService.getAvailableProducts(undefined, 'eur', true);
+
+      expect(getProductsSpy).toHaveBeenCalledWith(undefined, true);
+      expect(getPricesSpy).toHaveBeenCalledWith(product.id, 'eur', true);
     });
 
     it('When a product has no prices, then it is not returned', async () => {
@@ -449,7 +460,7 @@ describe('Products Service Tests', () => {
       const prices = await productsService.getPricesByProductId('prod_premium', 'usd');
 
       expect(prices).toStrictEqual([price]);
-      expect(getPricesSpy).toHaveBeenCalledWith('prod_premium', 'usd');
+      expect(getPricesSpy).toHaveBeenCalledWith('prod_premium', 'usd', false);
     });
 
     it('When the product has no prices, then an error indicating so is thrown', async () => {

@@ -12,6 +12,7 @@ import healthController from './controller/health.controller';
 import { webhookHandler } from './webhooks';
 import Logger, { runWithLogContext } from './Logger';
 import { registerErrorHandler } from './plugins/error-handler';
+import { PREVIEW_HEADER, registerPreview } from './plugins/preview';
 import { type Dependencies } from './dependencies';
 
 export async function buildApp(deps: Dependencies): Promise<FastifyInstance> {
@@ -23,6 +24,7 @@ export async function buildApp(deps: Dependencies): Promise<FastifyInstance> {
   fastify.addHook('onRequest', (request, _reply, done) => runWithLogContext({ reqId: request.id }, done));
 
   registerErrorHandler(fastify);
+  registerPreview(fastify);
 
   fastify.register(paymentsController(deps));
   fastify.register(objectStorageController(deps), { prefix: '/object-storage' });
@@ -43,6 +45,7 @@ export async function buildApp(deps: Dependencies): Promise<FastifyInstance> {
       'internxt-version',
       'internxt-client',
       'internxt-mnemonic',
+      PREVIEW_HEADER,
     ],
     exposedHeaders: ['sessionId'],
     origin: '*',

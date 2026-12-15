@@ -231,11 +231,11 @@ describe('Cache Service', () => {
     ];
 
     test('When the products of a user type are cached in a currency, then they are fetched for that type and currency only', async () => {
-      await cacheService.setAvailableProducts(UserType.Individual, 'usd', products);
+      await cacheService.setAvailableProducts(UserType.Individual, 'usd', false, products);
 
-      const individualUsdProducts = await cacheService.getAvailableProducts(UserType.Individual, 'usd');
-      const individualEurProducts = await cacheService.getAvailableProducts(UserType.Individual, 'eur');
-      const businessUsdProducts = await cacheService.getAvailableProducts(UserType.Business, 'usd');
+      const individualUsdProducts = await cacheService.getAvailableProducts(UserType.Individual, 'usd', false);
+      const individualEurProducts = await cacheService.getAvailableProducts(UserType.Individual, 'eur', false);
+      const businessUsdProducts = await cacheService.getAvailableProducts(UserType.Business, 'usd', false);
 
       expect(individualUsdProducts).toStrictEqual(products);
       expect(individualEurProducts).toBeNull();
@@ -243,11 +243,21 @@ describe('Cache Service', () => {
     });
 
     test('When the products are cached without a type or currency, then they are fetched without them', async () => {
-      await cacheService.setAvailableProducts(undefined, undefined, products);
+      await cacheService.setAvailableProducts(undefined, undefined, false, products);
 
-      const allProducts = await cacheService.getAvailableProducts();
+      const allProducts = await cacheService.getAvailableProducts(undefined, undefined, false);
 
       expect(allProducts).toStrictEqual(products);
+    });
+
+    test('When the preview products are cached, then they are kept apart from the products shown to everyone', async () => {
+      await cacheService.setAvailableProducts(UserType.Individual, 'eur', true, products);
+
+      const previewProducts = await cacheService.getAvailableProducts(UserType.Individual, 'eur', true);
+      const shownProducts = await cacheService.getAvailableProducts(UserType.Individual, 'eur', false);
+
+      expect(previewProducts).toStrictEqual(products);
+      expect(shownProducts).toBeNull();
     });
   });
 
@@ -268,13 +278,23 @@ describe('Cache Service', () => {
     ];
 
     test('When the prices of a product are cached, then they are fetched for that currency only', async () => {
-      await cacheService.setProductPrices('prod_premium', 'usd', prices);
+      await cacheService.setProductPrices('prod_premium', 'usd', false, prices);
 
-      const usdPrices = await cacheService.getProductPrices('prod_premium', 'usd');
-      const eurPrices = await cacheService.getProductPrices('prod_premium', 'eur');
+      const usdPrices = await cacheService.getProductPrices('prod_premium', 'usd', false);
+      const eurPrices = await cacheService.getProductPrices('prod_premium', 'eur', false);
 
       expect(usdPrices).toStrictEqual(prices);
       expect(eurPrices).toBeNull();
+    });
+
+    test('When the preview prices of a product are cached, then they are kept apart from the prices shown to everyone', async () => {
+      await cacheService.setProductPrices('prod_premium', 'eur', true, prices);
+
+      const previewPrices = await cacheService.getProductPrices('prod_premium', 'eur', true);
+      const shownPrices = await cacheService.getProductPrices('prod_premium', 'eur', false);
+
+      expect(previewPrices).toStrictEqual(prices);
+      expect(shownPrices).toBeNull();
     });
   });
 

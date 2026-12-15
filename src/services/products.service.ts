@@ -20,22 +20,22 @@ export class ProductsService {
    * Returns the products shown to customers with their prices in the requested currency, so a client can show
    * the whole catalog with a single request. A product without prices cannot be bought, so it is left out.
    */
-  async getAvailableProducts(type?: UserType, currency?: string): Promise<ProductWithPrices[]> {
-    const products = await this.stripeAdapter.getProducts(type);
+  async getAvailableProducts(type?: UserType, currency?: string, preview = false): Promise<ProductWithPrices[]> {
+    const products = await this.stripeAdapter.getProducts(type, preview);
 
     const productsWithPrices = await Promise.all(
       products.map(async (product) => ({
         id: product.id,
         name: product.name,
-        prices: await this.stripeAdapter.getPricesByProductId(product.id, currency),
+        prices: await this.stripeAdapter.getPricesByProductId(product.id, currency, preview),
       })),
     );
 
     return productsWithPrices.filter((product) => product.prices.length > 0);
   }
 
-  async getPricesByProductId(productId: string, currency?: string): Promise<ProductPrice[]> {
-    const prices = await this.stripeAdapter.getPricesByProductId(productId, currency);
+  async getPricesByProductId(productId: string, currency?: string, preview = false): Promise<ProductPrice[]> {
+    const prices = await this.stripeAdapter.getPricesByProductId(productId, currency, preview);
 
     if (prices.length === 0) {
       throw new NotFoundError(`No prices found for product ${productId}`);

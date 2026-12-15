@@ -80,15 +80,16 @@ export function productsController({
       },
       async (request, reply) => {
         const { type, currency } = request.query;
+        const preview = request.isPreview;
 
-        const cachedProducts = await cacheService.getAvailableProducts(type, currency);
+        const cachedProducts = await cacheService.getAvailableProducts(type, currency, preview);
         if (cachedProducts) {
           return reply.status(200).send(cachedProducts);
         }
 
-        const availableProducts = await productsService.getAvailableProducts(type, currency);
+        const availableProducts = await productsService.getAvailableProducts(type, currency, preview);
         if (availableProducts.length > 0) {
-          await cacheService.setAvailableProducts(type, currency, availableProducts);
+          await cacheService.setAvailableProducts(type, currency, preview, availableProducts);
         }
 
         return reply.status(200).send(availableProducts);
@@ -129,14 +130,15 @@ export function productsController({
       async (request, reply) => {
         const { productId } = request.params;
         const { currency, country, promoCodeName } = request.query;
+        const preview = request.isPreview;
 
         let prices: ProductPrice[];
-        const cachedPrices = await cacheService.getProductPrices(productId, currency);
+        const cachedPrices = await cacheService.getProductPrices(productId, currency, preview);
         if (cachedPrices) {
           prices = cachedPrices;
         } else {
-          prices = await productsService.getPricesByProductId(productId, currency);
-          await cacheService.setProductPrices(productId, currency, prices);
+          prices = await productsService.getPricesByProductId(productId, currency, preview);
+          await cacheService.setProductPrices(productId, currency, preview, prices);
         }
 
         const userUuid = request.user?.payload?.uuid;

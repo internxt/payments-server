@@ -254,7 +254,7 @@ describe('Testing products endpoints', () => {
 
       expect(response.statusCode).toBe(200);
       expect(response.json()).toStrictEqual(JSON.parse(JSON.stringify(products)));
-      expect(CacheService.prototype.getAvailableProducts).toHaveBeenCalledWith(UserType.Individual, 'usd');
+      expect(CacheService.prototype.getAvailableProducts).toHaveBeenCalledWith(UserType.Individual, 'usd', false);
       expect(getProductsSpy).not.toHaveBeenCalled();
     });
 
@@ -265,7 +265,12 @@ describe('Testing products endpoints', () => {
       const response = await app.inject({ path: '/products/available?type=individual&currency=usd', method: 'GET' });
 
       expect(response.statusCode).toBe(200);
-      expect(CacheService.prototype.setAvailableProducts).toHaveBeenCalledWith(UserType.Individual, 'usd', products);
+      expect(CacheService.prototype.setAvailableProducts).toHaveBeenCalledWith(
+        UserType.Individual,
+        'usd',
+        false,
+        products,
+      );
     });
 
     test('When no products are found, then nothing is cached', async () => {
@@ -306,7 +311,7 @@ describe('Testing products endpoints', () => {
           ],
         },
       ]);
-      expect(getProductsSpy).toHaveBeenCalledWith(undefined, undefined);
+      expect(getProductsSpy).toHaveBeenCalledWith(undefined, undefined, false);
     });
 
     test('When the products of a user type are requested in a currency, then that type and currency are used', async () => {
@@ -315,7 +320,38 @@ describe('Testing products endpoints', () => {
       const response = await app.inject({ path: '/products/available?type=individual&currency=brl', method: 'GET' });
 
       expect(response.statusCode).toBe(200);
-      expect(getProductsSpy).toHaveBeenCalledWith(UserType.Individual, 'brl');
+      expect(getProductsSpy).toHaveBeenCalledWith(UserType.Individual, 'brl', false);
+    });
+
+    test('When the preview catalog is requested, then the preview products are returned and cached apart', async () => {
+      const products = [{ id: 'prod_essential', name: 'Essential', prices: [essentialPrice] }];
+      const getProductsSpy = jest
+        .spyOn(ProductsService.prototype, 'getAvailableProducts')
+        .mockResolvedValueOnce(products);
+
+      const response = await app.inject({
+        path: '/products/available',
+        method: 'GET',
+        headers: { 'internxt-preview': 'true' },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(CacheService.prototype.getAvailableProducts).toHaveBeenCalledWith(undefined, undefined, true);
+      expect(getProductsSpy).toHaveBeenCalledWith(undefined, undefined, true);
+      expect(CacheService.prototype.setAvailableProducts).toHaveBeenCalledWith(undefined, undefined, true, products);
+    });
+
+    test('When the preview header is not true, then the products shown to everyone are returned', async () => {
+      const getProductsSpy = jest.spyOn(ProductsService.prototype, 'getAvailableProducts').mockResolvedValueOnce([]);
+
+      const response = await app.inject({
+        path: '/products/available',
+        method: 'GET',
+        headers: { 'internxt-preview': 'yes' },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(getProductsSpy).toHaveBeenCalledWith(undefined, undefined, false);
     });
 
     test('When the user type is not valid, then an error indicating so is returned', async () => {
@@ -368,7 +404,7 @@ describe('Testing products endpoints', () => {
       expect(response.json()).toStrictEqual(
         JSON.parse(JSON.stringify([{ ...price, tax: 0, amountWithTax: price.amount }])),
       );
-      expect(CacheService.prototype.getProductPrices).toHaveBeenCalledWith('prod_premium', 'usd');
+      expect(CacheService.prototype.getProductPrices).toHaveBeenCalledWith('prod_premium', 'usd', false);
       expect(getPricesSpy).not.toHaveBeenCalled();
     });
 
@@ -378,7 +414,7 @@ describe('Testing products endpoints', () => {
       const response = await app.inject({ path: '/products/prod_premium/prices?currency=usd', method: 'GET' });
 
       expect(response.statusCode).toBe(200);
-      expect(CacheService.prototype.setProductPrices).toHaveBeenCalledWith('prod_premium', 'usd', [price]);
+      expect(CacheService.prototype.setProductPrices).toHaveBeenCalledWith('prod_premium', 'usd', false, [price]);
     });
 
     test('When the prices are requested without a session, then they are returned in the requested currency', async () => {
@@ -403,7 +439,22 @@ describe('Testing products endpoints', () => {
           amountWithTax: price.amount,
         },
       ]);
-      expect(getPricesSpy).toHaveBeenCalledWith('prod_premium', 'usd');
+      expect(getPricesSpy).toHaveBeenCalledWith('prod_premium', 'usd', false);
+    });
+
+    test('When the preview prices are requested, then the preview prices are returned and cached apart', async () => {
+      const getPricesSpy = jest.spyOn(ProductsService.prototype, 'getPricesByProductId').mockResolvedValueOnce([price]);
+
+      const response = await app.inject({
+        path: '/products/prod_premium/prices?currency=usd',
+        method: 'GET',
+        headers: { 'internxt-preview': 'true' },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(CacheService.prototype.getProductPrices).toHaveBeenCalledWith('prod_premium', 'usd', true);
+      expect(getPricesSpy).toHaveBeenCalledWith('prod_premium', 'usd', true);
+      expect(CacheService.prototype.setProductPrices).toHaveBeenCalledWith('prod_premium', 'usd', true, [price]);
     });
 
     test('When the product id is not a Stripe product id, then an error indicating so is returned', async () => {
@@ -528,7 +579,7 @@ describe('Testing products endpoints', () => {
       test('When the final prices are calculated, then only the prices without taxes are cached', async () => {
         await app.inject({ path: '/products/prod_premium/prices?currency=eur&country=ES', method: 'GET' });
 
-        expect(CacheService.prototype.setProductPrices).toHaveBeenCalledWith('prod_premium', 'eur', [
+        expect(CacheService.prototype.setProductPrices).toHaveBeenCalledWith('prod_premium', 'eur', false, [
           monthlyPrice,
           yearlyPrice,
         ]);
