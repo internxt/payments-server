@@ -1,24 +1,7 @@
-import Stripe from 'stripe';
+import { Product } from '../app/integrations/stripe/products';
+import { ProductPrice } from '../app/integrations/stripe/prices';
 
-export interface Product {
-  id: string;
-  name: string;
-}
-
-export interface ProductPrice {
-  id: string;
-  productId: string;
-  planName?: string;
-  type: Stripe.Price.Type;
-  bytes?: number;
-  interval?: Stripe.Price.Recurring.Interval;
-  intervalCount?: number;
-  commitmentPlan: boolean;
-  amount?: number;
-  currency: string;
-  minimumSeats?: number;
-  maximumSeats?: number;
-}
+export type { Product, ProductPrice };
 
 export interface ProductWithPrices extends Product {
   prices: ProductPrice[];

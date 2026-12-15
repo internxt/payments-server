@@ -1,33 +1,34 @@
 import { Service, Tier } from '../core/users/Tier';
-import { User, UserType } from '../core/users/User';
-import { StripeAdapter } from '../infrastructure/adapters/stripe.adapter';
+import { User } from '../core/users/User';
 import { ProductPrice, ProductWithPrices } from '../types/products';
 import { UserNotFoundError } from '../errors/PaymentErrors';
 import { NotFoundError } from '../errors/Errors';
 import { TierNotFoundError, TiersService } from './tiers.service';
 import { UserFeaturesOverridesService } from './userFeaturesOverride.service';
 import { UsersService } from './users.service';
+import { StripeProvider } from '../app/integrations/stripe/provider';
+import { ProductType } from '../app/integrations/stripe/products';
 
 export class ProductsService {
   constructor(
     private readonly tiersService: TiersService,
     private readonly usersService: UsersService,
     private readonly userFeatureOverridesService: UserFeaturesOverridesService,
-    private readonly stripeAdapter: StripeAdapter,
+    private readonly stripe: StripeProvider,
   ) {}
 
   /**
    * Returns the products shown to customers with their prices in the requested currency, so a client can show
    * the whole catalog with a single request. A product without prices cannot be bought, so it is left out.
    */
-  async getAvailableProducts(type?: UserType, currency?: string): Promise<ProductWithPrices[]> {
-    const products = await this.stripeAdapter.getProducts(type);
+  async getAvailableProducts(type?: ProductType, currency?: string): Promise<ProductWithPrices[]> {
+    const products = await this.stripe.products.listShown(type);
 
     const productsWithPrices = await Promise.all(
       products.map(async (product) => ({
         id: product.id,
         name: product.name,
-        prices: await this.stripeAdapter.getPricesByProductId(product.id, currency),
+        prices: await this.stripe.prices.listShownByProduct(product.id, currency),
       })),
     );
 
@@ -35,7 +36,7 @@ export class ProductsService {
   }
 
   async getPricesByProductId(productId: string, currency?: string): Promise<ProductPrice[]> {
-    const prices = await this.stripeAdapter.getPricesByProductId(productId, currency);
+    const prices = await this.stripe.prices.listShownByProduct(productId, currency);
 
     if (prices.length === 0) {
       throw new NotFoundError(`No prices found for product ${productId}`);

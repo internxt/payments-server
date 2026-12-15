@@ -37,6 +37,7 @@ import { UsersService } from './services/users.service';
 import { ObjectStorageWebhookHandler } from './webhooks/events/ObjectStorageWebhookHandler';
 import { InvoiceCompletedHandler } from './webhooks/events/invoices/InvoiceCompletedHandler';
 import { createStripeClient } from './app/integrations/stripe/client';
+import { StripeProvider } from './app/integrations/stripe/provider';
 
 export interface Dependencies {
   config: AppConfig;
@@ -91,6 +92,7 @@ export async function buildDependencies(config: AppConfig): Promise<Dependencies
     throw error;
   }
 
+  const stripeProvider = new StripeProvider(stripe);
   const paymentService = new PaymentService(
     stripe,
     productsRepository,
@@ -125,7 +127,7 @@ export async function buildDependencies(config: AppConfig): Promise<Dependencies
   });
   const objectStorageService = new ObjectStorageService(paymentService, config, axios);
   const userFeaturesOverridesService = new UserFeaturesOverridesService(usersService, userFeatureOverridesRepository);
-  const productsService = new ProductsService(tiersService, usersService, userFeaturesOverridesService, stripeAdapter);
+  const productsService = new ProductsService(tiersService, usersService, userFeaturesOverridesService, stripeProvider);
   const healthService = new HealthService(mongoClient, cacheService);
   const preCreatedUserService = new PreCreatedUserService(createHttpClient(), config);
   const confirmationTokenService = new ConfirmationTokenService(cacheService, stripeAdapter);
