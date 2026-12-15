@@ -237,17 +237,13 @@ export function paymentsController({
         },
       },
       async (req, rep) => {
-        const { price_id: priceId, couponCode } = req.body;
+        const { price_id: priceId } = req.body;
         const userType = (req.body.userType as UserType) || UserType.Individual;
 
         const user = await assertUser(req, rep, usersService);
         try {
           const userUpdated = await paymentService.updateSubscriptionPrice(
-            {
-              customerId: user.customerId,
-              priceId: priceId,
-              couponCode: couponCode,
-            },
+            { customerId: user.customerId, priceId },
             userType,
           );
 

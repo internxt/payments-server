@@ -14,7 +14,7 @@ import {
 } from '../fixtures';
 import { closeServerAndDatabase, initializeServerAndDatabase } from '../utils/initializeServer';
 import { PaymentService } from '../../../src/services/payment.service';
-import { CustomerNotFoundError } from '../../../src/errors/PaymentErrors';
+import { CommitmentPlanChangeError, CustomerNotFoundError } from '../../../src/errors/PaymentErrors';
 import { loadConfig } from '../../../src/config';
 import { assertUser } from '../../../src/utils/assertUser';
 import CacheService from '../../../src/services/cache.service';
@@ -686,6 +686,45 @@ describe('Payment controller e2e tests', () => {
 
       expect(response.statusCode).toBe(200);
       expect(body).toStrictEqual({ clientSecret: mockedClientSecret });
+    });
+  });
+
+  describe('Change the subscription plan', () => {
+    const changePlan = async (body: Record<string, string>) => {
+      const mockedUser = getUser();
+      (assertUser as jest.Mock).mockResolvedValue(mockedUser);
+      return app.inject({
+        method: 'PUT',
+        path: '/subscriptions',
+        headers: { authorization: `Bearer ${getValidAuthToken(mockedUser.uuid)}` },
+        body,
+      });
+    };
+
+    test('When the user is in the middle of an annual commitment, then the change is rejected as a conflict', async () => {
+      jest
+        .spyOn(PaymentService.prototype, 'updateSubscriptionPrice')
+        .mockRejectedValue(new CommitmentPlanChangeError());
+
+      const response = await changePlan({ price_id: 'price_new' });
+
+      expect(response.statusCode).toBe(409);
+    });
+
+    test('When an app still sends a coupon with the change, then the plan is changed without it', async () => {
+      const changeSpy = jest
+        .spyOn(PaymentService.prototype, 'updateSubscriptionPrice')
+        .mockResolvedValue({ is3DSecureRequired: false, clientSecret: '' });
+      jest.spyOn(UsersService.prototype, 'hasRedeemedCancellationTrial').mockResolvedValue(false);
+      jest.spyOn(PaymentService.prototype, 'getUserSubscription').mockResolvedValue({ type: 'free' });
+
+      const response = await changePlan({ price_id: 'price_new', couponCode: 'coupon_1' });
+
+      expect(response.statusCode).toBe(200);
+      expect(changeSpy).toHaveBeenCalledWith(
+        { customerId: expect.any(String), priceId: 'price_new' },
+        UserType.Individual,
+      );
     });
   });
 
