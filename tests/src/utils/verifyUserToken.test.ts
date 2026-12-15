@@ -7,10 +7,10 @@ import { getExpiredUserToken, getValidUserToken } from '../fixtures';
 const config = loadConfig();
 
 describe('Verifying the payments token of a customer', () => {
-  test('When the token was issued for that customer, then it is accepted', () => {
+  test('When the token was issued for that customer, then it is accepted and that customer is returned', () => {
     const token = getValidUserToken({ customerId: 'cus_123' });
 
-    expect(() => verifyUserToken(token, 'cus_123', config.JWT_SECRET)).not.toThrow();
+    expect(verifyUserToken(token, 'cus_123', config.JWT_SECRET)).toBe('cus_123');
   });
 
   test('When the token was issued for another customer, then it is rejected', () => {

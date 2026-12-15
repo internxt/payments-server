@@ -170,7 +170,7 @@ export async function buildDependencies(config: AppConfig): Promise<Dependencies
     determineUserTier,
     invoiceCompletedHandler,
     klaviyoTrackingService,
-    routeGuards: createRouteGuards(config),
+    routeGuards: createRouteGuards(config, { paymentService }),
     closeConnections,
   };
 }

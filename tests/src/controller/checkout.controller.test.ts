@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import {
   getConfirmationToken,
+  getCreatedSubscription,
   getCreateSubscriptionResponse,
   getCustomer,
   getInvoice,
@@ -16,6 +17,7 @@ import { PaymentService } from '../../../src/services/payment.service';
 import { PaymentIntent } from '../../../src/types/payment';
 import { fetchUserStorage } from '../../../src/utils/fetchUserStorage';
 import Stripe from 'stripe';
+import dayjs from 'dayjs';
 import * as verifyRecaptcha from '../../../src/utils/verifyRecaptcha';
 import { StripeAdapter } from '../../../src/infrastructure/adapters/stripe.adapter';
 import { UserNotFoundError } from '../../../src/errors/PaymentErrors';
@@ -742,6 +744,7 @@ describe('Checkout controller', () => {
     beforeEach(() => {
       jest.clearAllMocks();
       jest.spyOn(StripeAdapter.prototype, 'getCustomer').mockResolvedValue(Customer.toDomain(getCustomer()));
+      jest.spyOn(PaymentService.prototype, 'getActiveSubscriptions').mockResolvedValue([]);
     });
 
     test('When the user wants to pay a one time plan, then an invoice is created and the client secret is returned', async () => {
@@ -937,6 +940,108 @@ describe('Checkout controller', () => {
 
       expect(response.statusCode).toBe(400);
       expect(createInvoiceSpy).not.toHaveBeenCalled();
+    });
+
+    describe('Buying a lifetime during an annual commitment', () => {
+      const subscription = ({
+        annualCommitment,
+        startedDaysAgo,
+        cancelAt = null,
+      }: {
+        annualCommitment: boolean;
+        startedDaysAgo: number;
+        cancelAt?: number | null;
+      }): Stripe.Subscription => {
+        const created = getCreatedSubscription({
+          status: 'active',
+          start_date: dayjs().subtract(startedDaysAgo, 'day').unix(),
+          cancel_at: cancelAt,
+        });
+        const [item] = created.items.data;
+        return {
+          ...created,
+          items: {
+            ...created.items,
+            data: [
+              { ...item, price: { ...item.price, metadata: annualCommitment ? { annualCommitment: 'true' } : {} } },
+            ],
+          },
+        };
+      };
+
+      const buyLifetime = (currentSubscriptions: Stripe.Subscription[]) => {
+        const buyer = getUser();
+        jest.spyOn(PaymentService.prototype, 'getActiveSubscriptions').mockResolvedValue(currentSubscriptions as any);
+        jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(getPriceEntity({ interval: 'lifetime' }));
+        (fetchUserStorage as jest.Mock).mockResolvedValue({ canExpand: true });
+        const createInvoiceSpy = jest.spyOn(PaymentService.prototype, 'createInvoice').mockResolvedValue({
+          id: 'payment_intent_id',
+          clientSecret: 'client_secret',
+          type: 'fiat',
+        });
+        jest.spyOn(verifyRecaptcha, 'verifyRecaptcha').mockResolvedValue(true);
+
+        return {
+          createInvoiceSpy,
+          response: app.inject({
+            path: '/checkout/payment-intent',
+            method: 'POST',
+            body: {
+              customerId: buyer.customerId,
+              priceId: 'price_lifetime',
+              token: getValidUserToken({ customerId: buyer.customerId }),
+              currency: 'eur',
+              captchaToken: 'captcha_token',
+            },
+            headers: {
+              authorization: `Bearer ${getValidAuthToken(buyer.uuid)}`,
+            },
+          }),
+        };
+      };
+
+      test('When a subscriber is past the first month of the annual commitment, then buying a lifetime is rejected as a conflict and nothing is charged', async () => {
+        const { response, createInvoiceSpy } = buyLifetime([
+          subscription({ annualCommitment: true, startedDaysAgo: 90 }),
+        ]);
+
+        expect((await response).statusCode).toBe(409);
+        expect(createInvoiceSpy).not.toHaveBeenCalled();
+      });
+
+      test('When a subscriber past the first month of the commitment has already scheduled the cancellation, then buying a lifetime is still rejected', async () => {
+        const { response, createInvoiceSpy } = buyLifetime([
+          subscription({ annualCommitment: true, startedDaysAgo: 90, cancelAt: dayjs().add(9, 'month').unix() }),
+        ]);
+
+        expect((await response).statusCode).toBe(409);
+        expect(createInvoiceSpy).not.toHaveBeenCalled();
+      });
+
+      test('When a subscriber is in the first month of the annual commitment, then the lifetime can be bought', async () => {
+        const { response, createInvoiceSpy } = buyLifetime([
+          subscription({ annualCommitment: true, startedDaysAgo: 10 }),
+        ]);
+
+        expect((await response).statusCode).toBe(200);
+        expect(createInvoiceSpy).toHaveBeenCalled();
+      });
+
+      test('When a subscriber has no annual commitment, then the lifetime can be bought', async () => {
+        const { response, createInvoiceSpy } = buyLifetime([
+          subscription({ annualCommitment: false, startedDaysAgo: 90 }),
+        ]);
+
+        expect((await response).statusCode).toBe(200);
+        expect(createInvoiceSpy).toHaveBeenCalled();
+      });
+
+      test('When the buyer has no subscription, then the lifetime can be bought', async () => {
+        const { response, createInvoiceSpy } = buyLifetime([]);
+
+        expect((await response).statusCode).toBe(200);
+        expect(createInvoiceSpy).toHaveBeenCalled();
+      });
     });
 
     describe('Handling errors', () => {
