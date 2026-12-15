@@ -20,7 +20,7 @@ export interface ProductPrice {
 export class StripePrices {
   constructor(private readonly client: Stripe) {}
 
-  async listShownByProduct(productId: string, currency: string = 'eur'): Promise<ProductPrice[]> {
+  async listAvailableByProduct(productId: string, currency: string = 'eur'): Promise<ProductPrice[]> {
     const prices = await this.client.prices
       .list({
         product: productId,

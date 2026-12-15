@@ -22,13 +22,13 @@ export class ProductsService {
    * the whole catalog with a single request. A product without prices cannot be bought, so it is left out.
    */
   async getAvailableProducts(type?: ProductType, currency?: string): Promise<ProductWithPrices[]> {
-    const products = await this.stripe.products.listShown(type);
+    const products = await this.stripe.products.listAvailable(type);
 
     const productsWithPrices = await Promise.all(
       products.map(async (product) => ({
         id: product.id,
         name: product.name,
-        prices: await this.stripe.prices.listShownByProduct(product.id, currency),
+        prices: await this.stripe.prices.listAvailableByProduct(product.id, currency),
       })),
     );
 
@@ -36,7 +36,7 @@ export class ProductsService {
   }
 
   async getPricesByProductId(productId: string, currency?: string): Promise<ProductPrice[]> {
-    const prices = await this.stripe.prices.listShownByProduct(productId, currency);
+    const prices = await this.stripe.prices.listAvailableByProduct(productId, currency);
 
     if (prices.length === 0) {
       throw new NotFoundError(`No prices found for product ${productId}`);

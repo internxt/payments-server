@@ -384,8 +384,8 @@ describe('Products Service Tests', () => {
 
     it('When getting the available products, then each one is returned with its id, name and prices', async () => {
       const product = getProduct({ params: { name: 'Premium' } });
-      jest.spyOn(stripeProvider.products, 'listShown').mockResolvedValue([product]);
-      jest.spyOn(stripeProvider.prices, 'listShownByProduct').mockResolvedValue([priceOf(product.id)]);
+      jest.spyOn(stripeProvider.products, 'listAvailable').mockResolvedValue([product]);
+      jest.spyOn(stripeProvider.prices, 'listAvailableByProduct').mockResolvedValue([priceOf(product.id)]);
 
       const products = await productsService.getAvailableProducts();
 
@@ -394,9 +394,9 @@ describe('Products Service Tests', () => {
 
     it('When getting the available products of a user type in a currency, then the type filters them and the prices come in that currency', async () => {
       const product = getProduct({ params: { name: 'Premium' } });
-      const getProductsSpy = jest.spyOn(stripeProvider.products, 'listShown').mockResolvedValue([product]);
+      const getProductsSpy = jest.spyOn(stripeProvider.products, 'listAvailable').mockResolvedValue([product]);
       const getPricesSpy = jest
-        .spyOn(stripeProvider.prices, 'listShownByProduct')
+        .spyOn(stripeProvider.prices, 'listAvailableByProduct')
         .mockResolvedValue([priceOf(product.id, 'brl')]);
 
       const products = await productsService.getAvailableProducts(UserType.Individual, 'brl');
@@ -409,9 +409,9 @@ describe('Products Service Tests', () => {
     it('When a product has no prices, then it is not returned', async () => {
       const productWithPrices = getProduct({ params: { id: 'prod_with_prices', name: 'Premium' } });
       const productWithoutPrices = getProduct({ params: { id: 'prod_without_prices', name: 'Old' } });
-      jest.spyOn(stripeProvider.products, 'listShown').mockResolvedValue([productWithPrices, productWithoutPrices]);
+      jest.spyOn(stripeProvider.products, 'listAvailable').mockResolvedValue([productWithPrices, productWithoutPrices]);
       jest
-        .spyOn(stripeProvider.prices, 'listShownByProduct')
+        .spyOn(stripeProvider.prices, 'listAvailableByProduct')
         .mockImplementation(async (productId) => (productId === 'prod_with_prices' ? [priceOf(productId)] : []));
 
       const products = await productsService.getAvailableProducts();
@@ -421,8 +421,8 @@ describe('Products Service Tests', () => {
 
     it('When the prices of a product cannot be fetched, then the error is thrown', async () => {
       const product = getProduct({ params: { name: 'Premium' } });
-      jest.spyOn(stripeProvider.products, 'listShown').mockResolvedValue([product]);
-      jest.spyOn(stripeProvider.prices, 'listShownByProduct').mockRejectedValue(new Error('Stripe unavailable'));
+      jest.spyOn(stripeProvider.products, 'listAvailable').mockResolvedValue([product]);
+      jest.spyOn(stripeProvider.prices, 'listAvailableByProduct').mockRejectedValue(new Error('Stripe unavailable'));
 
       await expect(productsService.getAvailableProducts()).rejects.toThrow('Stripe unavailable');
     });
@@ -444,7 +444,7 @@ describe('Products Service Tests', () => {
         minimumSeats: undefined,
         maximumSeats: undefined,
       };
-      const getPricesSpy = jest.spyOn(stripeProvider.prices, 'listShownByProduct').mockResolvedValue([price]);
+      const getPricesSpy = jest.spyOn(stripeProvider.prices, 'listAvailableByProduct').mockResolvedValue([price]);
 
       const prices = await productsService.getPricesByProductId('prod_premium', 'usd');
 
@@ -453,7 +453,7 @@ describe('Products Service Tests', () => {
     });
 
     it('When the product has no prices, then an error indicating so is thrown', async () => {
-      jest.spyOn(stripeProvider.prices, 'listShownByProduct').mockResolvedValue([]);
+      jest.spyOn(stripeProvider.prices, 'listAvailableByProduct').mockResolvedValue([]);
 
       await expect(productsService.getPricesByProductId('prod_unknown')).rejects.toThrow(NotFoundError);
     });

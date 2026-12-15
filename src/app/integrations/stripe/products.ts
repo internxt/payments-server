@@ -10,7 +10,7 @@ export interface Product {
 export class StripeProducts {
   constructor(private readonly client: Stripe) {}
 
-  async listShown(type?: ProductType): Promise<Product[]> {
+  async listAvailable(type?: ProductType): Promise<Product[]> {
     const typeFilter = type ? ` AND metadata['type']:'${type}'` : '';
     const query = `active:'true' AND metadata['show']:'1'${typeFilter}`;
 

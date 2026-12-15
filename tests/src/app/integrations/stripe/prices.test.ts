@@ -7,7 +7,7 @@ import { PRODUCT_BASE } from '../../../fixtures/stripe-base.generated';
 const stripe = createStripeClient({ secretKey: 'sk_test_stripe_prices', appVersion: '1.0.0' });
 const stripePrices = new StripePrices(stripe);
 
-describe('Prices of a product shown to customers', () => {
+describe('Available prices of a product', () => {
   const currencyOption = (unitAmount: number) => ({
     unit_amount: unitAmount,
     tax_behavior: 'exclusive' as const,
@@ -61,7 +61,7 @@ describe('Prices of a product shown to customers', () => {
       .spyOn(stripe.prices, 'list')
       .mockResolvedValue({ data: [monthlyPrice, threeYearsPrice, lifetimePrice] } as any);
 
-    const prices = await stripePrices.listShownByProduct('prod_premium', 'eur');
+    const prices = await stripePrices.listAvailableByProduct('prod_premium', 'eur');
 
     expect(listSpy).toHaveBeenCalledWith({
       product: 'prod_premium',
@@ -120,7 +120,7 @@ describe('Prices of a product shown to customers', () => {
     const hidden = shownPrice({ metadata: { show: '0' } });
     jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [shown, hidden] } as any);
 
-    const prices = await stripePrices.listShownByProduct('prod_premium', 'eur');
+    const prices = await stripePrices.listAvailableByProduct('prod_premium', 'eur');
 
     expect(prices.map((price) => price.id)).toStrictEqual([shown.id]);
   });
@@ -129,7 +129,7 @@ describe('Prices of a product shown to customers', () => {
     const price = { ...shownPrice(), product: { ...shownProduct, metadata: {} } };
     jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
 
-    const prices = await stripePrices.listShownByProduct('prod_premium', 'eur');
+    const prices = await stripePrices.listAvailableByProduct('prod_premium', 'eur');
 
     expect(prices).toStrictEqual([]);
   });
@@ -138,7 +138,7 @@ describe('Prices of a product shown to customers', () => {
     const price = { ...shownPrice(), product: { ...shownProduct, active: false } };
     jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
 
-    const prices = await stripePrices.listShownByProduct('prod_premium', 'eur');
+    const prices = await stripePrices.listAvailableByProduct('prod_premium', 'eur');
 
     expect(prices).toStrictEqual([]);
   });
@@ -150,7 +150,7 @@ describe('Prices of a product shown to customers', () => {
     });
     jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
 
-    const [usdPrice] = await stripePrices.listShownByProduct('prod_premium', 'usd');
+    const [usdPrice] = await stripePrices.listAvailableByProduct('prod_premium', 'usd');
 
     expect(usdPrice.amount).toBe(21.99);
     expect(usdPrice.currency).toBe('usd');
@@ -160,7 +160,7 @@ describe('Prices of a product shown to customers', () => {
     const price = shownPrice({ currency: 'eur', currency_options: { eur: currencyOption(1999) } });
     jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
 
-    const [fallbackPrice] = await stripePrices.listShownByProduct('prod_premium', 'inr');
+    const [fallbackPrice] = await stripePrices.listAvailableByProduct('prod_premium', 'inr');
 
     expect(fallbackPrice.amount).toBe(19.99);
     expect(fallbackPrice.currency).toBe('eur');
@@ -176,7 +176,7 @@ describe('Prices of a product shown to customers', () => {
       }),
     );
 
-    const prices = await stripePrices.listShownByProduct('prod_unknown', 'eur');
+    const prices = await stripePrices.listAvailableByProduct('prod_unknown', 'eur');
 
     expect(prices).toStrictEqual([]);
   });
@@ -190,14 +190,14 @@ describe('Prices of a product shown to customers', () => {
     });
     jest.spyOn(stripe.prices, 'list').mockRejectedValue(stripeError);
 
-    await expect(stripePrices.listShownByProduct('prod_premium', 'eur')).rejects.toThrow(stripeError);
+    await expect(stripePrices.listAvailableByProduct('prod_premium', 'eur')).rejects.toThrow(stripeError);
   });
 
   test('When a price is free, then its amount is zero', async () => {
     const price = shownPrice({ currency: 'eur', currency_options: { eur: currencyOption(0) } });
     jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
 
-    const [freePrice] = await stripePrices.listShownByProduct('prod_premium', 'eur');
+    const [freePrice] = await stripePrices.listAvailableByProduct('prod_premium', 'eur');
 
     expect(freePrice.amount).toBe(0);
   });
@@ -206,7 +206,7 @@ describe('Prices of a product shown to customers', () => {
     const price = shownPrice({ metadata: {} });
     jest.spyOn(stripe.prices, 'list').mockResolvedValue({ data: [price] } as any);
 
-    const [priceWithoutStorage] = await stripePrices.listShownByProduct('prod_premium', 'eur');
+    const [priceWithoutStorage] = await stripePrices.listAvailableByProduct('prod_premium', 'eur');
 
     expect(priceWithoutStorage.bytes).toBeUndefined();
   });
