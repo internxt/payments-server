@@ -43,6 +43,7 @@ export interface Dependencies {
   config: AppConfig;
   stripe: Stripe;
   stripeAdapter: StripeAdapter;
+  stripeProvider: StripeProvider;
   paymentService: PaymentService;
   storageService: StorageService;
   usersService: UsersService;
@@ -99,6 +100,7 @@ export async function buildDependencies(config: AppConfig): Promise<Dependencies
     stripeAdapter,
     tiersRepository,
     usersTiersRepository,
+    stripeProvider,
   );
   const storageService = new StorageService(config, axios);
   const usersService = new UsersService(
@@ -156,6 +158,7 @@ export async function buildDependencies(config: AppConfig): Promise<Dependencies
     config,
     stripe,
     stripeAdapter,
+    stripeProvider,
     paymentService,
     storageService,
     usersService,

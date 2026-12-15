@@ -26,6 +26,7 @@ import { Customer } from '../../../src/infrastructure/domain/entities/customer';
 import { UserType } from '../../../src/core/users/User';
 import { getPreCreatedUser, getPriceEntity } from '../entity.fixtures';
 import { AllowedFiatCurrencies } from '../../../src/utils/currency';
+import { StripePrices } from '../../../src/app/integrations/stripe/prices';
 
 jest.mock('../../../src/utils/fetchUserStorage');
 jest.mock('ioredis', () => require('ioredis-mock'));
@@ -492,9 +493,7 @@ describe('Checkout controller', () => {
       const authToken = getValidAuthToken(mockedUser.uuid);
       const userToken = getValidUserToken({ customerId: mockedUser.customerId });
 
-      jest
-        .spyOn(StripeAdapter.prototype, 'getPriceById')
-        .mockResolvedValue(getPriceEntity({ type: UserType.Individual }));
+      jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(getPriceEntity({ type: UserType.Individual }));
       jest.spyOn(PaymentService.prototype, 'createSubscription').mockResolvedValue(mockedSubscriptionResponse);
       jest.spyOn(verifyRecaptcha, 'verifyRecaptcha').mockResolvedValue(true);
 
@@ -524,9 +523,7 @@ describe('Checkout controller', () => {
         const mockedUser = getUser();
         const mockedPrice = getPrice();
 
-        jest
-          .spyOn(StripeAdapter.prototype, 'getPriceById')
-          .mockResolvedValue(getPriceEntity({ type: UserType.Individual }));
+        jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(getPriceEntity({ type: UserType.Individual }));
         const createSubscriptionSpy = jest
           .spyOn(PaymentService.prototype, 'createSubscription')
           .mockResolvedValue(getCreateSubscriptionResponse());
@@ -580,9 +577,7 @@ describe('Checkout controller', () => {
         const authToken = getValidAuthToken(mockedUser.uuid);
         const userToken = getValidUserToken({ customerId: mockedUser.customerId });
 
-        jest
-          .spyOn(StripeAdapter.prototype, 'getPriceById')
-          .mockResolvedValue(getPriceEntity({ type: UserType.Business }));
+        jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(getPriceEntity({ type: UserType.Business }));
         jest.spyOn(verifyRecaptcha, 'verifyRecaptcha').mockResolvedValue(true);
 
         const response = await app.inject({
@@ -759,7 +754,7 @@ describe('Checkout controller', () => {
       } as const;
       const mockedCaptchaToken = 'captcha_token';
 
-      jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(mockedPrice);
+      jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(mockedPrice);
       (fetchUserStorage as jest.Mock).mockResolvedValue({
         canExpand: true,
       });
@@ -791,7 +786,7 @@ describe('Checkout controller', () => {
       const mockedUser = getUser();
       const mockedPrice = getPriceEntity({ interval: 'lifetime' });
 
-      jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(mockedPrice);
+      jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(mockedPrice);
       (fetchUserStorage as jest.Mock).mockResolvedValue({ canExpand: true });
       const createInvoiceSpy = jest.spyOn(PaymentService.prototype, 'createInvoice').mockResolvedValue({
         id: 'payment_intent_id',
@@ -830,7 +825,7 @@ describe('Checkout controller', () => {
           type: 'fiat',
         } as const;
 
-        jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(mockedPrice);
+        jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(mockedPrice);
         jest.spyOn(PaymentService.prototype, 'createInvoice').mockResolvedValue(mockedPaymentIntent);
         jest.spyOn(verifyRecaptcha, 'verifyRecaptcha').mockResolvedValue(true);
         const eligibilitySpy = jest
@@ -887,7 +882,7 @@ describe('Checkout controller', () => {
       });
       const authToken = getValidAuthToken(mockedUser.uuid);
       const userToken = getValidUserToken({ customerId: mockedUser.customerId });
-      jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(mockedPrice);
+      jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(mockedPrice);
 
       const response = await app.inject({
         path: '/checkout/payment-intent',
@@ -916,7 +911,7 @@ describe('Checkout controller', () => {
       const authToken = getValidAuthToken(mockedUser.uuid);
       const userToken = getValidUserToken({ customerId: mockedUser.customerId });
 
-      jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(mockedPrice);
+      jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(mockedPrice);
       (fetchUserStorage as jest.Mock).mockResolvedValue({
         canExpand: false,
       });
@@ -1155,7 +1150,7 @@ describe('Checkout controller', () => {
       });
       const taxes = spanishVatFor(mockedPrice.amount);
 
-      jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(mockedPrice);
+      jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(mockedPrice);
 
       const response = await app.inject({
         path: '/checkout/price-by-id',
@@ -1179,7 +1174,7 @@ describe('Checkout controller', () => {
 
     test('When a visitor located in an EU country checks a price, then the price includes that country VAT', async () => {
       const mockedPrice = getPriceEntity({ bytes: 123456789, interval: 'year', amount: 10000, decimalAmount: 100 });
-      jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(mockedPrice);
+      jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(mockedPrice);
 
       const response = await app.inject({
         path: '/checkout/price-by-id',
@@ -1211,7 +1206,7 @@ describe('Checkout controller', () => {
         const discountedAmount = mockedPrice.amount - promoCode.amountOff;
         const taxes = spanishVatFor(discountedAmount);
 
-        jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(mockedPrice);
+        jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(mockedPrice);
         jest.spyOn(PaymentService.prototype, 'getPromoCodeByName').mockResolvedValue(promoCode);
 
         const response = await app.inject({
@@ -1253,7 +1248,7 @@ describe('Checkout controller', () => {
         const discountedAmount = mockedPrice.amount - discount;
         const taxes = spanishVatFor(discountedAmount);
 
-        jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(mockedPrice);
+        jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(mockedPrice);
         jest.spyOn(PaymentService.prototype, 'getPromoCodeByName').mockResolvedValue(promoCode);
 
         const response = await app.inject({
@@ -1283,7 +1278,7 @@ describe('Checkout controller', () => {
       test('When the percent off leaves a fraction of a cent, then the discount is rounded to the nearest cent like Stripe does', async () => {
         const mockedPrice = getPriceEntity({ amount: 99, decimalAmount: 0.99, currency: 'eur' });
         const taxes = spanishVatFor(66);
-        jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(mockedPrice);
+        jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(mockedPrice);
         jest.spyOn(PaymentService.prototype, 'getPromoCodeByName').mockResolvedValue({
           promoCodeName: 'PERCENT33',
           amountOff: null,
@@ -1304,7 +1299,7 @@ describe('Checkout controller', () => {
       test('When the amount off has no amount for the currency of the price, then the promo code is rejected as Stripe would', async () => {
         const mockedPrice = getPriceEntity({ currency: 'usd' });
         const promoCode = getPromoCode();
-        jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(mockedPrice);
+        jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(mockedPrice);
         jest.spyOn(PaymentService.prototype, 'getPromoCode').mockResolvedValue({
           ...promoCode,
           promotion: {
@@ -1345,7 +1340,7 @@ describe('Checkout controller', () => {
         const discountedAmount = 0;
         const taxes = spanishVatFor(discountedAmount);
 
-        jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(mockedPrice);
+        jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(mockedPrice);
         jest.spyOn(PaymentService.prototype, 'getPromoCodeByName').mockResolvedValue(promoCode);
 
         const response = await app.inject({
@@ -1404,7 +1399,7 @@ describe('Checkout controller', () => {
           bytes: 123456789,
           interval: 'year',
         });
-        jest.spyOn(StripeAdapter.prototype, 'getPriceById').mockResolvedValue(mockedPrice);
+        jest.spyOn(StripePrices.prototype, 'getById').mockResolvedValue(mockedPrice);
 
         const response = await app.inject({
           path: '/checkout/price-by-id',

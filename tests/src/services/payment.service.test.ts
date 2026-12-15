@@ -38,7 +38,8 @@ import {
 } from '../../../src/errors/PaymentErrors';
 
 describe('Payments Service tests', () => {
-  const { paymentService, stripe, stripeAdapter, tiersRepository, usersTiersRepository } = createTestServices();
+  const { paymentService, stripe, stripeAdapter, stripeProvider, tiersRepository, usersTiersRepository } =
+    createTestServices();
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -385,7 +386,7 @@ describe('Payments Service tests', () => {
       const invoiceItemsCreateSpy = jest
         .spyOn(stripe.invoiceItems, 'create')
         .mockResolvedValueOnce(mockedInvoice.lines.data[0] as unknown as Stripe.Response<Stripe.InvoiceItem>);
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValueOnce(getPriceEntity({ id: 'mockedPriceId' }));
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValueOnce(getPriceEntity({ id: 'mockedPriceId' }));
       jest
         .spyOn(stripe.invoices, 'retrieve')
         .mockResolvedValueOnce(mockedInvoice as unknown as Stripe.Response<Stripe.Invoice>);
@@ -1495,7 +1496,7 @@ describe('Payments Service tests', () => {
       const price = getPriceEntity({ commitmentPlan: true });
 
       jest.spyOn(stripeAdapter, 'getSubscription').mockResolvedValue(subscription);
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(price);
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(price);
       const updateSpy = jest.spyOn(stripe.subscriptions, 'update').mockResolvedValue(subscription as unknown as any);
       const cancelSpy = jest.spyOn(stripe.subscriptions, 'cancel').mockResolvedValue(undefined as any);
 
@@ -1516,7 +1517,7 @@ describe('Payments Service tests', () => {
       const price = getPriceEntity({ commitmentPlan: true });
 
       jest.spyOn(stripeAdapter, 'getSubscription').mockResolvedValue(subscription);
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(price);
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(price);
       const deleteSpy = jest.spyOn(stripeAdapter, 'cancelSubscription').mockResolvedValue();
       const updateSpy = jest.spyOn(stripe.subscriptions, 'update').mockResolvedValue(undefined as any);
 
@@ -1533,7 +1534,7 @@ describe('Payments Service tests', () => {
       const price = getPriceEntity({ commitmentPlan: false });
 
       jest.spyOn(stripeAdapter, 'getSubscription').mockResolvedValue(subscription);
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(price);
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(price);
       const deleteSpy = jest.spyOn(stripeAdapter, 'cancelSubscription').mockResolvedValue();
       const updateSpy = jest.spyOn(stripe.subscriptions, 'update').mockResolvedValue(undefined as any);
 
@@ -1750,7 +1751,7 @@ describe('Payments Service tests', () => {
         { start_date: dayjs('2025-10-01T00:00:00Z').unix() },
       );
       jest.spyOn(paymentService, 'getActiveSubscriptions').mockResolvedValue([subscription]);
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(getPriceEntity());
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(getPriceEntity());
       mockUpcomingInvoice();
 
       const result = await paymentService.getUserSubscription('cus_test', UserType.Individual);
@@ -1889,7 +1890,7 @@ describe('Payments Service tests', () => {
       });
 
       test('When the subscription is paid monthly with an annual commitment, then it is still reported as a yearly plan', async () => {
-        jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(getPriceEntity());
+        jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(getPriceEntity());
 
         await expect(
           getBillingPeriod(makeSubscriptionBilledEvery('month', 1, { annualCommitment: 'true' })),
@@ -1922,7 +1923,7 @@ describe('Payments Service tests', () => {
     test('When the user subscription ends this month(last month of commitment), then an error indicating so is thrown', async () => {
       const subscription = getSubscriptionEntity({ startDate: dayjs().subtract(11, 'month').unix() });
       jest.spyOn(stripeAdapter, 'getCustomer').mockResolvedValue(customerEntity);
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(priceEntity);
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(priceEntity);
 
       await expect(paymentService.createEarlyCancellationCharge(subscription)).rejects.toThrow(
         SubscriptionNotEligibleForEarlyChargeError,
@@ -1932,7 +1933,7 @@ describe('Payments Service tests', () => {
     test('When the user does not have a default payment method, then an error indicating so is thrown', async () => {
       const subscription = getSubscriptionEntity({ paymentMethod: undefined });
       jest.spyOn(stripeAdapter, 'getCustomer').mockResolvedValue(customerEntity);
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(priceEntity);
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(priceEntity);
 
       await expect(paymentService.createEarlyCancellationCharge(subscription)).rejects.toThrow(
         PaymentMethodNotFoundError,
@@ -1945,7 +1946,7 @@ describe('Payments Service tests', () => {
         clientSecretId: undefined,
       });
       jest.spyOn(stripeAdapter, 'getCustomer').mockResolvedValue(customerEntity);
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(priceEntity);
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(priceEntity);
       jest.spyOn(stripeAdapter, 'createInvoice').mockResolvedValue(invoiceEntity);
       jest.spyOn(stripeAdapter, 'addInvoiceItems').mockResolvedValue(invoiceEntity);
       jest.spyOn(stripeAdapter, 'finalizeInvoice').mockResolvedValue(invoiceEntity);
@@ -1963,7 +1964,7 @@ describe('Payments Service tests', () => {
       const invoiceItemsEntity = getInvoiceItemsEntity();
       const expectedClientSecret = 'pi_test_secret';
       jest.spyOn(stripeAdapter, 'getCustomer').mockResolvedValue(customerEntity);
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(priceEntity);
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(priceEntity);
       jest.spyOn(stripeAdapter, 'createInvoice').mockResolvedValue(invoiceEntity);
       const addInvoiceItemsSpy = jest.spyOn(stripeAdapter, 'addInvoiceItems').mockResolvedValue(invoiceItemsEntity);
       jest.spyOn(stripeAdapter, 'finalizeInvoice').mockResolvedValue(invoiceEntity);
@@ -1985,7 +1986,7 @@ describe('Payments Service tests', () => {
     test('When the remaining amount is charged, then the secret to pay the final invoice in Stripe is returned', async () => {
       const subscription = getSubscriptionEntity({ paymentMethod: 'pm_test_default' });
       jest.spyOn(stripeAdapter, 'getCustomer').mockResolvedValue(customerEntity);
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(priceEntity);
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(priceEntity);
       jest.spyOn(stripeAdapter, 'shouldCalculateTaxForCustomer').mockResolvedValue(false);
       jest.spyOn(stripe.invoices, 'create').mockResolvedValue({ id: 'in_early', status: 'draft' } as any);
       jest.spyOn(stripe.invoiceItems, 'create').mockResolvedValue({ id: 'ii_early' } as any);
@@ -2005,7 +2006,7 @@ describe('Payments Service tests', () => {
     test('When the price belongs to a product with a tier, then it carries that tier and its plan name', async () => {
       const premiumPrice = getPriceEntity({ productId: 'prod_premium', interval: 'year', planName: 'premium' });
       const premiumTier = newTier({ id: 'tier_premium', productId: 'prod_premium', billingType: 'subscription' });
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(premiumPrice);
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(premiumPrice);
       jest.spyOn(tiersRepository, 'findByProductId').mockResolvedValue(premiumTier);
 
       const price = await paymentService.getPrice(premiumPrice.id, 'eur');
@@ -2016,7 +2017,7 @@ describe('Payments Service tests', () => {
 
     test('When the price belongs to a product without a tier, then it has no tier and no plan name even if it is named', async () => {
       const storageOnlyPrice = getPriceEntity({ productId: 'prod_storage_2tb', interval: 'year', planName: 'premium' });
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(storageOnlyPrice);
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(storageOnlyPrice);
       jest.spyOn(tiersRepository, 'findByProductId').mockResolvedValue(null);
 
       const price = await paymentService.getPrice(storageOnlyPrice.id, 'eur');
@@ -2028,7 +2029,7 @@ describe('Payments Service tests', () => {
     test('When the price has a tier but is not named after a plan, then it carries the tier and no plan name', async () => {
       const unnamedPrice = getPriceEntity({ productId: 'prod_unnamed', interval: 'year' });
       const unnamedTier = newTier({ id: 'tier_unnamed', productId: 'prod_unnamed', billingType: 'subscription' });
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(unnamedPrice);
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(unnamedPrice);
       jest.spyOn(tiersRepository, 'findByProductId').mockResolvedValue(unnamedTier);
 
       const price = await paymentService.getPrice(unnamedPrice.id, 'eur');
@@ -2039,7 +2040,7 @@ describe('Payments Service tests', () => {
 
     test('When the price is a lifetime, then the lifetime tier of its product is looked up', async () => {
       const lifetimePrice = getPriceEntity({ productId: 'prod_ultimate', interval: 'lifetime', recurring: false });
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(lifetimePrice);
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(lifetimePrice);
       const tierLookupSpy = jest.spyOn(tiersRepository, 'findByProductId').mockResolvedValue(null);
 
       await paymentService.getPrice(lifetimePrice.id, 'eur');
@@ -2049,7 +2050,7 @@ describe('Payments Service tests', () => {
 
     test('When the price is recurring, then the subscription tier of its product is looked up', async () => {
       const monthlyPrice = getPriceEntity({ productId: 'prod_essential', interval: 'month' });
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(monthlyPrice);
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(monthlyPrice);
       const tierLookupSpy = jest.spyOn(tiersRepository, 'findByProductId').mockResolvedValue(null);
 
       await paymentService.getPrice(monthlyPrice.id, 'eur');
@@ -2060,7 +2061,7 @@ describe('Payments Service tests', () => {
     test('When the tiers cannot be read, then getting the price fails', async () => {
       const premiumPrice = getPriceEntity({ productId: 'prod_premium', interval: 'year', planName: 'premium' });
       const databaseError = new Error('Database unavailable');
-      jest.spyOn(stripeAdapter, 'getPriceById').mockResolvedValue(premiumPrice);
+      jest.spyOn(stripeProvider.prices, 'getById').mockResolvedValue(premiumPrice);
       jest.spyOn(tiersRepository, 'findByProductId').mockRejectedValue(databaseError);
 
       await expect(paymentService.getPrice(premiumPrice.id, 'eur')).rejects.toThrow(databaseError);
