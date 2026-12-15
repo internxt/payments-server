@@ -392,3 +392,113 @@ describe('Price by id', () => {
     expect(price.interval).toBe('lifetime');
   });
 });
+
+describe('Available prices', () => {
+  test('When getting all available prices, then all prices are returned with the correct data', async () => {
+    const stripePrice = getPrice({
+      metadata: { show: '1', maxSpaceBytes: '107374182400', type: 'individual', annualCommitment: 'false' },
+      recurring: {
+        interval: 'year',
+        interval_count: 1,
+        meter: null,
+        usage_type: 'licensed',
+        trial_period_days: null,
+      },
+      product: 'prod_test',
+      currency_options: {
+        eur: {
+          unit_amount: 999,
+          tax_behavior: 'exclusive',
+          custom_unit_amount: null,
+          unit_amount_decimal: Stripe.Decimal.from('999'),
+        },
+      },
+    });
+
+    const searchSpy = jest.spyOn(stripe.prices, 'search').mockResolvedValue({
+      data: [stripePrice],
+    } as any);
+
+    const prices = await stripePrices.listAvailable('eur');
+
+    expect(searchSpy).toHaveBeenCalledWith({
+      query: 'metadata["show"]:"1" active:"true" currency:"eur"',
+      expand: ['data.currency_options'],
+      limit: 100,
+    });
+    expect(prices).toHaveLength(1);
+    expect(prices[0]).toStrictEqual(
+      Price.toDomain({
+        id: stripePrice.id,
+        productId: 'prod_test',
+        bytes: Number(stripePrice.metadata.maxSpaceBytes),
+        interval: 'year',
+        commitmentPlan: false,
+        recurring: true,
+        amount: 999,
+        currency: stripePrice.currency,
+        decimalAmount: 9.99,
+        type: UserType.Individual,
+      }),
+    );
+  });
+
+  test('When getting all available prices for a business plan, then the seat limits are included', async () => {
+    const stripePrice = getPrice({
+      metadata: {
+        show: '1',
+        maxSpaceBytes: '107374182400',
+        type: 'business',
+        annualCommitment: 'false',
+        minimumSeats: '1',
+        maximumSeats: '10',
+      },
+      recurring: {
+        interval: 'month',
+        interval_count: 1,
+        meter: null,
+        usage_type: 'licensed',
+        trial_period_days: null,
+      },
+      product: 'prod_business',
+      currency_options: {
+        eur: {
+          unit_amount: 2000,
+          tax_behavior: 'exclusive',
+          custom_unit_amount: null,
+          unit_amount_decimal: Stripe.Decimal.from('2000'),
+        },
+      },
+    });
+
+    jest.spyOn(stripe.prices, 'search').mockResolvedValue({
+      data: [stripePrice],
+    } as any);
+
+    const prices = await stripePrices.listAvailable('eur');
+
+    expect(prices[0].type).toBe(UserType.Business);
+    expect(prices[0].minimumSeats).toBe(1);
+    expect(prices[0].maximumSeats).toBe(10);
+  });
+
+  test('When a price is named after a plan, then the plan name is kept', async () => {
+    const stripePrice = getPrice({
+      metadata: { show: '1', maxSpaceBytes: '2199023255552', type: 'individual', name: 'premium' },
+      product: 'prod_premium',
+      currency_options: {
+        eur: {
+          unit_amount: 999,
+          tax_behavior: 'exclusive',
+          custom_unit_amount: null,
+          unit_amount_decimal: Stripe.Decimal.from('999'),
+        },
+      },
+    });
+    jest.spyOn(stripe.prices, 'search').mockResolvedValue({ data: [stripePrice] } as any);
+
+    const prices = await stripePrices.listAvailable('eur');
+
+    expect(prices[0].planName).toBe('premium');
+  });
+});

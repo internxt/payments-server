@@ -25,6 +25,7 @@ import { Customer } from '../../../src/infrastructure/domain/entities/customer';
 import { UserType } from '../../../src/core/users/User';
 import { getPriceEntity, getSubscriptionEntity } from '../entity.fixtures';
 import { UsersService } from '../../../src/services/users.service';
+import { StripePrices } from '../../../src/app/integrations/stripe/prices';
 
 const config = loadConfig();
 
@@ -579,7 +580,7 @@ describe('Payment controller e2e tests', () => {
         planName: null,
       };
 
-      const getPricesSpy = jest.spyOn(StripeAdapter.prototype, 'getPrices').mockResolvedValue([mockedPriceEntity]);
+      const getPricesSpy = jest.spyOn(StripePrices.prototype, 'listAvailable').mockResolvedValue([mockedPriceEntity]);
 
       const response = await app.inject({ method: 'GET', path: '/prices' });
 
@@ -601,7 +602,7 @@ describe('Payment controller e2e tests', () => {
         planName: null,
       };
 
-      const getPricesSpy = jest.spyOn(StripeAdapter.prototype, 'getPrices').mockResolvedValue([mockedPriceEntity]);
+      const getPricesSpy = jest.spyOn(StripePrices.prototype, 'listAvailable').mockResolvedValue([mockedPriceEntity]);
 
       const response = await app.inject({ method: 'GET', path: '/prices?currency=usd' });
 
@@ -623,7 +624,7 @@ describe('Payment controller e2e tests', () => {
       const individualPrice = getPriceEntity({ type: UserType.Individual });
       const businessPrice = getPriceEntity({ type: UserType.Business });
 
-      jest.spyOn(StripeAdapter.prototype, 'getPrices').mockResolvedValue([individualPrice, businessPrice]);
+      jest.spyOn(StripePrices.prototype, 'listAvailable').mockResolvedValue([individualPrice, businessPrice]);
 
       const response = await app.inject({ method: 'GET', path: '/prices' });
       const responseBody = response.json();
@@ -636,7 +637,7 @@ describe('Payment controller e2e tests', () => {
     test('When a price has an annual commitment, then the interval is returned as year', async () => {
       const mockedPriceEntity = getPriceEntity({ commitmentPlan: true, interval: 'month' });
 
-      jest.spyOn(StripeAdapter.prototype, 'getPrices').mockResolvedValue([mockedPriceEntity]);
+      jest.spyOn(StripePrices.prototype, 'listAvailable').mockResolvedValue([mockedPriceEntity]);
 
       const response = await app.inject({ method: 'GET', path: '/prices' });
 

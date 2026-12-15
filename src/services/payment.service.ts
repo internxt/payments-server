@@ -86,7 +86,7 @@ export class PaymentService {
   }
 
   async getPrices(currency: string): Promise<Price[]> {
-    const prices = await this.stripeAdapter.getPrices(currency);
+    const prices = await this.stripe.prices.listAvailable(currency);
     return Promise.all(prices.map((price) => this.withTier(price)));
   }
 

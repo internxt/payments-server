@@ -75,6 +75,37 @@ export class StripePrices {
     });
   }
 
+  // TODO: return a ProductPrice (this.toPrice) once the client accepts this field
+  async listAvailable(currency: string = 'eur'): Promise<Price[]> {
+    const prices = await this.client.prices.search({
+      query: 'metadata["show"]:"1" active:"true" currency:"eur"',
+      expand: ['data.currency_options'],
+      limit: 100,
+    });
+
+    return prices.data
+      .filter((price) => price.metadata.maxSpaceBytes && price.currency_options)
+      .map((price) => {
+        const businessSeats = this.getBusinessSeats(price);
+        const currencyOptions = price.currency_options![currency] ?? price.currency_options!['eur'];
+
+        return Price.toDomain({
+          id: price.id,
+          productId: price.product as string,
+          bytes: Number.parseInt(price.metadata.maxSpaceBytes),
+          interval: this.getInterval(price.recurring?.interval),
+          commitmentPlan: this.hasAnnualCommitment(price),
+          recurring: price.type === 'recurring',
+          amount: currencyOptions.unit_amount as number,
+          currency,
+          decimalAmount: (currencyOptions.unit_amount as number) / 100,
+          type: price.metadata.type === 'business' ? UserType.Business : UserType.Individual,
+          planName: price.metadata.name || undefined,
+          ...businessSeats,
+        });
+      });
+  }
+
   private toPrice(price: Stripe.Price, currency: string): ProductPrice {
     const priceCurrency = price.currency_options?.[currency] ? currency : price.currency;
     const unitAmount = price.currency_options?.[priceCurrency]?.unit_amount;
