@@ -86,9 +86,10 @@ describe('Resolving the plan to apply to a user', () => {
           invoicesByCustomer[params.customer as string] ?? [],
           firstPageOfInvoices[params.customer as string],
         )) as any);
-    jest
-      .spyOn(stripe.prices, 'retrieve')
-      .mockImplementation((async (priceId: string) => prices.find((price) => price.id === priceId)) as any);
+    jest.spyOn(stripe.prices, 'retrieve').mockImplementation((async (priceId: string) => {
+      const price = prices.find(({ id }) => id === priceId);
+      return price && { ...price, product: (price.product as Stripe.Product).id };
+    }) as any);
     jest
       .spyOn(stripe.paymentIntents, 'retrieve')
       .mockImplementation((async (paymentIntentId: string) => ({ latest_charge: `ch_of_${paymentIntentId}` })) as any);

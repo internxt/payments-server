@@ -4,14 +4,12 @@ import { InvalidConfirmationTokenError, UserNotFoundError } from '../../errors/P
 import { Customer, CreateCustomerParams, UpdateCustomerParams } from '../domain/entities/customer';
 import { PaymentMethod } from '../domain/entities/paymentMethod';
 
-import { UserType } from '../../core/users/User';
-import { Price, PriceInterval } from '../domain/entities/price';
 import { Subscription, SubscriptionStatus } from '../domain/entities/subscription';
 import { Invoice, InvoiceStatus } from '../domain/entities/invoice';
 import { InvoiceItems } from '../domain/entities/invoiceItems';
 import { EU_COUNTRIES } from '../../constants';
 import { ConfirmationToken } from '../domain/entities/confirmationToken';
-import { ChargeStatus, PaidInvoice, PriceStorage } from '../domain/types';
+import { ChargeStatus, PaidInvoice } from '../domain/types';
 import { getInvoicePriceId, getInvoiceProductId } from '../../utils/invoice';
 
 const STRIPE_PAGE_SIZE = 100;
@@ -135,15 +133,6 @@ export class StripeAdapter {
     });
   }
 
-  async getPriceStorage(priceId: Price['id']): Promise<PriceStorage> {
-    const price = await this.provider.prices.retrieve(priceId);
-
-    return {
-      productId: typeof price.product === 'string' ? price.product : price.product.id,
-      maxSpaceBytes: Number(price.metadata?.maxSpaceBytes),
-    };
-  }
-
   async getChargeStatus({
     chargeId,
     paymentIntentId,
@@ -173,61 +162,6 @@ export class StripeAdapter {
   async retrievePaymentMethod(paymentMethodId: PaymentMethod['id']): Promise<PaymentMethod> {
     const paymentMethods = await this.provider.paymentMethods.retrieve(paymentMethodId, {});
     return PaymentMethod.toDomain(paymentMethods);
-  }
-
-  async getPrices(currency: string = 'eur'): Promise<Price[]> {
-    const prices = await this.provider.prices.search({
-      query: 'metadata["show"]:"1" active:"true" currency:"eur"',
-      expand: ['data.currency_options', 'data.product'],
-      limit: 100,
-    });
-
-    return prices.data
-      .filter((price) => price.metadata.maxSpaceBytes && price.currency_options)
-      .map((price) => {
-        const businessSeats = this.getBusinessSeats(price);
-        const currencyOptions = price.currency_options![currency] ?? price.currency_options!['eur'];
-
-        return Price.toDomain({
-          id: price.id,
-          productId: (price.product as Stripe.Product).id,
-          bytes: Number.parseInt(price.metadata.maxSpaceBytes),
-          interval: this.getInterval(price.recurring?.interval),
-          commitmentPlan: this.hasAnnualCommitment(price),
-          recurring: price.type === 'recurring',
-          amount: currencyOptions.unit_amount as number,
-          currency,
-          decimalAmount: (currencyOptions.unit_amount as number) / 100,
-          type: price.metadata.type === 'business' ? UserType.Business : UserType.Individual,
-          planName: price.metadata.name || undefined,
-          ...businessSeats,
-        });
-      });
-  }
-
-  async getPriceById(priceId: Price['id'], currency: string = 'eur'): Promise<Price> {
-    const price = await this.provider.prices.retrieve(priceId, {
-      expand: ['currency_options', 'product'],
-    });
-
-    const isBusinessPlan = price.metadata?.type === 'business';
-
-    const businessSeats = isBusinessPlan ? this.getBusinessSeats(price) : undefined;
-
-    return Price.toDomain({
-      id: price.id,
-      productId: (price.product as Stripe.Product).id,
-      bytes: Number.parseInt(price.metadata.maxSpaceBytes),
-      interval: this.getInterval(price.recurring?.interval),
-      commitmentPlan: this.hasAnnualCommitment(price),
-      recurring: price.type === 'recurring',
-      amount: price.currency_options![currency].unit_amount as number,
-      currency,
-      decimalAmount: (price.currency_options![currency].unit_amount as number) / 100,
-      type: isBusinessPlan ? UserType.Business : UserType.Individual,
-      planName: price.metadata.name || undefined,
-      ...businessSeats,
-    });
   }
 
   async updateSubscription(
@@ -337,30 +271,5 @@ export class StripeAdapter {
     const { latest_charge: latestCharge } = await this.provider.paymentIntents.retrieve(paymentIntentId);
 
     return typeof latestCharge === 'string' ? latestCharge : latestCharge?.id;
-  }
-
-  private hasAnnualCommitment(price: Stripe.Price): boolean {
-    return price?.metadata.annualCommitment === 'true';
-  }
-
-  private getInterval(interval?: Stripe.Price.Recurring.Interval): PriceInterval {
-    switch (interval) {
-      case 'year':
-        return 'year';
-      case 'month':
-        return 'month';
-      default:
-        return 'lifetime';
-    }
-  }
-
-  private getBusinessSeats(price: Stripe.Price): {
-    minimumSeats: number | undefined;
-    maximumSeats: number | undefined;
-  } {
-    return {
-      minimumSeats: price.metadata.minimumSeats ? Number.parseInt(price.metadata.minimumSeats) : undefined,
-      maximumSeats: price.metadata.maximumSeats ? Number.parseInt(price.metadata.maximumSeats) : undefined,
-    };
   }
 }

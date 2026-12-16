@@ -2139,7 +2139,7 @@ describe('Payments Service tests', () => {
       const premiumPrice = getPriceEntity({ productId: 'prod_premium', interval: 'year', planName: 'premium' });
       const storageOnlyPrice = getPriceEntity({ productId: 'prod_storage_2tb', interval: 'year', planName: 'premium' });
       const premiumTier = newTier({ id: 'tier_premium', productId: 'prod_premium', billingType: 'subscription' });
-      jest.spyOn(stripeAdapter, 'getPrices').mockResolvedValue([premiumPrice, storageOnlyPrice]);
+      jest.spyOn(stripeProvider.prices, 'listAvailable').mockResolvedValue([premiumPrice, storageOnlyPrice]);
       jest.spyOn(tiersRepository, 'findByProductId').mockResolvedValueOnce(premiumTier).mockResolvedValueOnce(null);
 
       const prices = await paymentService.getPrices('eur');

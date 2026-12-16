@@ -13,9 +13,6 @@ import { Customer } from '../../../../src/infrastructure/domain/entities/custome
 import { InvalidConfirmationTokenError, UserNotFoundError } from '../../../../src/errors/PaymentErrors';
 import { ConfirmationToken } from '../../../../src/infrastructure/domain/entities/confirmationToken';
 import { PaymentMethod } from '../../../../src/infrastructure/domain/entities/paymentMethod';
-import { Price } from '../../../../src/infrastructure/domain/entities/price';
-import { UserType } from '../../../../src/core/users/User';
-import { PRODUCT_BASE } from '../../fixtures/stripe-base.generated';
 import { Subscription, SubscriptionStatus } from '../../../../src/infrastructure/domain/entities/subscription';
 import { Invoice, InvoiceStatus } from '../../../../src/infrastructure/domain/entities/invoice';
 import { InvoiceItems } from '../../../../src/infrastructure/domain/entities/invoiceItems';
@@ -228,111 +225,6 @@ describe('Stripe Adapter', () => {
       const paymentMethod = await stripeAdapter.retrievePaymentMethod(mockedPaymentMethod.id);
 
       expect(paymentMethod).toStrictEqual(PaymentMethod.toDomain(mockedPaymentMethod));
-    });
-  });
-
-  describe('Get prices', () => {
-    test('When getting all available prices, then all prices are returned with the correct data', async () => {
-      const stripePrice = getPrice({
-        metadata: { show: '1', maxSpaceBytes: '107374182400', type: 'individual', annualCommitment: 'false' },
-        recurring: {
-          interval: 'year',
-          interval_count: 1,
-          meter: null,
-          usage_type: 'licensed',
-          trial_period_days: null,
-        },
-        product: { ...PRODUCT_BASE, id: 'prod_test' } as Stripe.Product,
-        currency_options: {
-          eur: {
-            unit_amount: 999,
-            tax_behavior: 'exclusive',
-            custom_unit_amount: null,
-            unit_amount_decimal: Stripe.Decimal.from('999'),
-          },
-        },
-      });
-
-      jest.spyOn(stripe.prices, 'search').mockResolvedValue({
-        data: [stripePrice],
-      } as any);
-
-      const prices = await stripeAdapter.getPrices('eur');
-
-      expect(prices).toHaveLength(1);
-      expect(prices[0]).toStrictEqual(
-        Price.toDomain({
-          id: stripePrice.id,
-          productId: 'prod_test',
-          bytes: Number(stripePrice.metadata.maxSpaceBytes),
-          interval: 'year',
-          commitmentPlan: false,
-          recurring: true,
-          amount: 999,
-          currency: stripePrice.currency,
-          decimalAmount: 9.99,
-          type: UserType.Individual,
-        }),
-      );
-    });
-
-    test('When getting all available prices for a business plan, then the seat limits are included', async () => {
-      const stripePrice = getPrice({
-        metadata: {
-          show: '1',
-          maxSpaceBytes: '107374182400',
-          type: 'business',
-          annualCommitment: 'false',
-          minimumSeats: '1',
-          maximumSeats: '10',
-        },
-        recurring: {
-          interval: 'month',
-          interval_count: 1,
-          meter: null,
-          usage_type: 'licensed',
-          trial_period_days: null,
-        },
-        product: { ...PRODUCT_BASE, id: 'prod_business' } as Stripe.Product,
-        currency_options: {
-          eur: {
-            unit_amount: 2000,
-            tax_behavior: 'exclusive',
-            custom_unit_amount: null,
-            unit_amount_decimal: Stripe.Decimal.from('2000'),
-          },
-        },
-      });
-
-      jest.spyOn(stripe.prices, 'search').mockResolvedValue({
-        data: [stripePrice],
-      } as any);
-
-      const prices = await stripeAdapter.getPrices('eur');
-
-      expect(prices[0].type).toBe(UserType.Business);
-      expect(prices[0].minimumSeats).toBe(1);
-      expect(prices[0].maximumSeats).toBe(10);
-    });
-
-    test('When a price is named after a plan, then the plan name is kept', async () => {
-      const stripePrice = getPrice({
-        metadata: { show: '1', maxSpaceBytes: '2199023255552', type: 'individual', name: 'premium' },
-        product: { ...PRODUCT_BASE, id: 'prod_premium' } as Stripe.Product,
-        currency_options: {
-          eur: {
-            unit_amount: 999,
-            tax_behavior: 'exclusive',
-            custom_unit_amount: null,
-            unit_amount_decimal: Stripe.Decimal.from('999'),
-          },
-        },
-      });
-      jest.spyOn(stripe.prices, 'search').mockResolvedValue({ data: [stripePrice] } as any);
-
-      const prices = await stripeAdapter.getPrices('eur');
-
-      expect(prices[0].planName).toBe('premium');
     });
   });
 
@@ -647,28 +539,6 @@ describe('Stripe Adapter', () => {
       const [invoice] = await stripeAdapter.getPaidInvoices('cus_lifetime');
 
       expect(invoice.chargeId).toBe('ch_direct');
-    });
-  });
-
-  describe('Getting the storage of a price', () => {
-    test('When the price sets its storage, then the storage and the product of the price are returned', async () => {
-      jest
-        .spyOn(stripe.prices, 'retrieve')
-        .mockResolvedValue(getPrice({ product: 'prod_storage', metadata: { maxSpaceBytes: '2000' } }) as any);
-
-      const priceStorage = await stripeAdapter.getPriceStorage('price_storage');
-
-      expect(priceStorage).toStrictEqual({ productId: 'prod_storage', maxSpaceBytes: 2000 });
-    });
-
-    test('When the price does not set its storage, then no valid storage is returned', async () => {
-      jest
-        .spyOn(stripe.prices, 'retrieve')
-        .mockResolvedValue(getPrice({ product: 'prod_without_storage', metadata: {} }) as any);
-
-      const { maxSpaceBytes } = await stripeAdapter.getPriceStorage('price_without_storage');
-
-      expect(maxSpaceBytes).toBeNaN();
     });
   });
 
