@@ -22,6 +22,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
+          cache: npm
       - run: echo NODE_ENV=test >> ./.env
       - run: echo SERVER_PORT=8000 >> ./.env
       - run: echo STRIPE_SECRET_KEY=${{ secrets.STRIPE_SECRET_KEY }} >> ./.env
@@ -35,10 +36,10 @@ jobs:
       - run: echo KLAVIYO_API_KEY=test_klaviyo_key_123 >> ./.env
 
       - name: Install dependencies
-        run: yarn
+        run: npm ci
 
       - name: Test and coverage
-        run: yarn test:cov
+        run: npm run test:cov
 
       - name: SonarCloud Scan
         uses: SonarSource/sonarcloud-github-action@v3
