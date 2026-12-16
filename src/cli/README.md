@@ -28,7 +28,7 @@ Determines the lifetime conditions for a user, including their tier and max stor
 #### Usage
 
 ```bash
-yarn cli:determine-lifetime <customerId> <lastPurchasedTierProductId>
+npm run cli:determine-lifetime -- <customerId> <lastPurchasedTierProductId>
 ```
 
 #### Parameters
@@ -39,7 +39,7 @@ yarn cli:determine-lifetime <customerId> <lastPurchasedTierProductId>
 #### Example
 
 ```bash
-yarn cli:determine-lifetime cus_ABC123XYZ prod_DEF456UVW
+npm run cli:determine-lifetime -- cus_ABC123XYZ prod_DEF456UVW
 ```
 
 The script handles different scenarios:

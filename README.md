@@ -21,12 +21,12 @@
 
 #### Setting up the project
 
-- Install dependencies: `yarn`
+- Install dependencies: `npm install`
 - Prepare the environment: Rename `.env.template` to `.env` and fill the empty variables
 - Go to '.env' and set STRIPE_SECRET_KEY as the value you can find on Stripe Dashboard in dev mode (Search Bar > Api Keys > Secret Key)
 - Mount the infrastructure: `cd infrastructure && docker-compose up` or if you are using the latest docker version: `cd infrastructure && docker compose up`
 - Redirect webhooks to your local server: `stripe listen --forward-to localhost:8003/webhook`
-- Start the project: `yarn run dev`
+- Start the project: `npm run dev`
 
 #### Nice to know
 

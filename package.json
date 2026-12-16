@@ -10,7 +10,7 @@
     "start": "node .",
     "build": "tsc",
     "lint": "eslint \"{src,tests,scripts}/**/*.ts\"",
-    "lint:fix": "yarn run lint --fix",
+    "lint:fix": "npm run lint -- --fix",
     "test": "jest --detectOpenHandles",
     "find-deadcode": "ts-prune -e",
     "test:cov": "jest --coverage",
