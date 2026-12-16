@@ -4,7 +4,6 @@ LABEL author="internxt"
 WORKDIR /usr/app
 
 COPY package*.json ./
-COPY scripts/check-package-manager.js ./scripts/
 
 RUN npm ci
 
