@@ -16,6 +16,7 @@ export function checkoutController({
   usersService,
   paymentService,
   stripeAdapter,
+  stripeProvider,
   preCreatedUserService,
   confirmationTokenService,
   config,
@@ -25,6 +26,7 @@ export function checkoutController({
   | 'usersService'
   | 'paymentService'
   | 'stripeAdapter'
+  | 'stripeProvider'
   | 'preCreatedUserService'
   | 'confirmationTokenService'
   | 'config'
@@ -201,7 +203,7 @@ export function checkoutController({
       async (req, res) => {
         const { customerId, priceId, currency, promoCodeId, gclid } = req.body;
 
-        const price = await stripeAdapter.getPriceById(priceId);
+        const price = await stripeProvider.prices.getById(priceId);
 
         if (price.isBusinessPlan()) throw new BadRequestError('Business plan is no longer available');
 
@@ -285,7 +287,7 @@ export function checkoutController({
         }
 
         const customer = await stripeAdapter.getCustomer(customerId);
-        const price = await stripeAdapter.getPriceById(priceId);
+        const price = await stripeProvider.prices.getById(priceId);
 
         if (price.interval !== 'lifetime') {
           throw new BadRequestError('Only lifetime plans are supported');

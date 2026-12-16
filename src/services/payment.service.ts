@@ -57,6 +57,7 @@ import { SUBSCRIPTION_EARLY_CANCELLATION_KEY } from '../constants';
 import { Price } from '../infrastructure/domain/entities/price';
 import { calculateConsumerVatFromStandardRate, PriceTax } from '../core/taxes/VatRates';
 import { ProductPrice, ProductPriceWithTaxes } from '../types/products';
+import { StripeProvider } from '../app/integrations/stripe/provider';
 
 interface TaxLocation {
   country: string;
@@ -78,10 +79,11 @@ export class PaymentService {
     // a circular dependency... still needs a refactor both services.
     private readonly tiersRepository: TiersRepository,
     private readonly usersTiersRepository: UsersTiersRepository,
+    private readonly stripe: StripeProvider,
   ) {}
 
   async getPrice(priceId: Price['id'], currency?: string): Promise<Price> {
-    const price = await this.stripeAdapter.getPriceById(priceId, currency);
+    const price = await this.stripe.prices.getById(priceId, currency);
     return this.withTier(price);
   }
 
@@ -438,7 +440,7 @@ export class PaymentService {
 
   async cancelSubscription(subscriptionId: SubscriptionId): Promise<void> {
     const subscription = await this.stripeAdapter.getSubscription(subscriptionId);
-    const price = await this.stripeAdapter.getPriceById(subscription.priceId);
+    const price = await this.stripe.prices.getById(subscription.priceId);
     const hasAnnualCommitment = price.isCommitmentPlan();
     const { isElegibleForCancellation, cancelAt } = this.getAnnualCommitmentCancellationInfo(subscription);
 
@@ -479,7 +481,7 @@ export class PaymentService {
     clientSecret?: string;
   }> {
     const customer = await this.stripeAdapter.getCustomer(subscriptionEntity.customer);
-    const price = await this.stripeAdapter.getPriceById(subscriptionEntity.priceId);
+    const price = await this.stripe.prices.getById(subscriptionEntity.priceId);
 
     const { remainingMonths } = this.getAnnualCommitmentCancellationInfo(subscriptionEntity);
     if (remainingMonths === 1)
@@ -937,7 +939,7 @@ export class PaymentService {
 
     let earlyCancellationFee: number | undefined;
     if (hasAnnualCommitment) {
-      const priceEntity = await this.stripeAdapter.getPriceById(subscriptionEntity.priceId);
+      const priceEntity = await this.stripe.prices.getById(subscriptionEntity.priceId);
       earlyCancellationFee =
         this.calculateRemainingSubscriptionAmount(priceEntity, commitment?.remainingMonths || 0) * 0.01;
     }

@@ -12,9 +12,10 @@ import Logger from '../Logger';
 export function objectStorageController({
   paymentService,
   stripeAdapter,
+  stripeProvider,
   config,
   routeGuards: { verifyUserTokenHook },
-}: Pick<Dependencies, 'paymentService' | 'stripeAdapter' | 'config' | 'routeGuards'>) {
+}: Pick<Dependencies, 'paymentService' | 'stripeAdapter' | 'stripeProvider' | 'config' | 'routeGuards'>) {
   return async function (fastify: FastifyInstance) {
     await setupAuth(fastify, { secret: config.JWT_SECRET, isTest: config.isTest });
 
@@ -177,7 +178,7 @@ export function objectStorageController({
         const { planId, currency } = req.query;
 
         try {
-          const price = await stripeAdapter.getPriceById(planId, currency);
+          const price = await stripeProvider.prices.getById(planId, currency);
 
           return rep.status(200).send({
             id: price.id,

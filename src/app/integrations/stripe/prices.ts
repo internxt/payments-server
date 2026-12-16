@@ -1,4 +1,6 @@
 import Stripe from 'stripe';
+import { UserType } from '../../../core/users/User';
+import { Price } from '../../../infrastructure/domain/entities/price';
 
 type PriceInterval = 'year' | 'month' | 'lifetime';
 
@@ -45,6 +47,32 @@ export class StripePrices {
     const formattedPrices = shownPrices.map((price) => this.toPrice(price, currency));
 
     return formattedPrices;
+  }
+
+  // TODO: return a ProductPrice (this.toPrice) once object-storage checkout and the SDK read the same price object everywhere
+  async getById(priceId: Stripe.Price['id'], currency: string = 'eur'): Promise<Price> {
+    const price = await this.client.prices.retrieve(priceId, {
+      expand: ['currency_options'],
+    });
+
+    const isBusinessPrice = price.metadata?.type === 'business';
+    const businessSeats = isBusinessPrice ? this.getBusinessSeats(price) : undefined;
+    const unitAmount = price.currency_options![currency].unit_amount as number;
+
+    return Price.toDomain({
+      id: price.id,
+      productId: price.product as string,
+      bytes: Number.parseInt(price.metadata.maxSpaceBytes),
+      interval: this.getInterval(price.recurring?.interval),
+      commitmentPlan: this.hasAnnualCommitment(price),
+      recurring: price.type === 'recurring',
+      amount: unitAmount,
+      currency,
+      decimalAmount: unitAmount / 100,
+      type: isBusinessPrice ? UserType.Business : UserType.Individual,
+      planName: price.metadata.name || undefined,
+      ...businessSeats,
+    });
   }
 
   private toPrice(price: Stripe.Price, currency: string): ProductPrice {
