@@ -46,12 +46,16 @@ export default class CacheService {
     return `user-tier-${userUuid}`;
   }
 
-  private buildAvailableProductsKey(type?: UserType, currency?: string): string {
-    return `available-products-${type ?? 'all'}-${currency ?? 'default'}`;
+  private buildAvailableProductsKey(
+    type: UserType | undefined,
+    currency: string | undefined,
+    preview: boolean,
+  ): string {
+    return `available-products-${type ?? 'all'}-${currency ?? 'default'}${preview ? '-preview' : ''}`;
   }
 
-  private buildProductPricesKey(productId: string, currency?: string): string {
-    return `product-prices-${productId}-${currency ?? 'default'}`;
+  private buildProductPricesKey(productId: string, currency: string | undefined, preview: boolean): string {
+    return `product-prices-${productId}-${currency ?? 'default'}${preview ? '-preview' : ''}`;
   }
 
   private buildUsedConfirmationTokenKey(confirmationTokenId: string): string {
@@ -114,8 +118,14 @@ export default class CacheService {
     return JSON.parse(cachedUserTier) as Tier;
   }
 
-  async getAvailableProducts(type?: UserType, currency?: string): Promise<ProductWithPrices[] | null> {
-    const cachedProducts = await this.safeAwait(this.redis.get(this.buildAvailableProductsKey(type, currency)));
+  async getAvailableProducts(
+    type: UserType | undefined,
+    currency: string | undefined,
+    preview: boolean,
+  ): Promise<ProductWithPrices[] | null> {
+    const cachedProducts = await this.safeAwait(
+      this.redis.get(this.buildAvailableProductsKey(type, currency, preview)),
+    );
 
     if (!cachedProducts) {
       return null;
@@ -124,8 +134,12 @@ export default class CacheService {
     return JSON.parse(cachedProducts) as ProductWithPrices[];
   }
 
-  async getProductPrices(productId: string, currency?: string): Promise<ProductPrice[] | null> {
-    const cachedPrices = await this.safeAwait(this.redis.get(this.buildProductPricesKey(productId, currency)));
+  async getProductPrices(
+    productId: string,
+    currency: string | undefined,
+    preview: boolean,
+  ): Promise<ProductPrice[] | null> {
+    const cachedPrices = await this.safeAwait(this.redis.get(this.buildProductPricesKey(productId, currency, preview)));
 
     if (!cachedPrices) {
       return null;
@@ -159,11 +173,12 @@ export default class CacheService {
   async setAvailableProducts(
     type: UserType | undefined,
     currency: string | undefined,
+    preview: boolean,
     products: ProductWithPrices[],
   ): Promise<void> {
     await this.safeAwait(
       this.redis.set(
-        this.buildAvailableProductsKey(type, currency),
+        this.buildAvailableProductsKey(type, currency, preview),
         JSON.stringify(products),
         'EX',
         FIFTEEN_MINS_EXPIRATION_IN_SECONDS,
@@ -171,10 +186,15 @@ export default class CacheService {
     );
   }
 
-  async setProductPrices(productId: string, currency: string | undefined, prices: ProductPrice[]): Promise<void> {
+  async setProductPrices(
+    productId: string,
+    currency: string | undefined,
+    preview: boolean,
+    prices: ProductPrice[],
+  ): Promise<void> {
     await this.safeAwait(
       this.redis.set(
-        this.buildProductPricesKey(productId, currency),
+        this.buildProductPricesKey(productId, currency, preview),
         JSON.stringify(prices),
         'EX',
         FIFTEEN_MINS_EXPIRATION_IN_SECONDS,

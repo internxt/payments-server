@@ -176,9 +176,10 @@ export class StripeAdapter {
     return PaymentMethod.toDomain(paymentMethods);
   }
 
-  async getProducts(type?: UserType) {
+  async getProducts(type?: UserType, preview = false) {
+    const visibilityKey = preview ? 'show_preview' : 'show';
     const typeFilter = type ? ` AND metadata['type']:'${type}'` : '';
-    const query = `active:'true' AND metadata['show']:'1'${typeFilter}`;
+    const query = `active:'true' AND metadata['${visibilityKey}']:'1'${typeFilter}`;
 
     const products = await this.provider.products.search({
       query,
@@ -191,8 +192,10 @@ export class StripeAdapter {
   /**
    * Returns the prices shown to customers for a product: only the prices marked to be shown, and only while the
    * product itself is active and shown. A hidden or archived product has no prices to show.
+   * In preview, `show_preview` marks what is shown instead of `show`, to try a catalog before releasing it.
    */
-  async getPricesByProductId(productId: string, currency: string = 'eur'): Promise<ProductPrice[]> {
+  async getPricesByProductId(productId: string, currency: string = 'eur', preview = false): Promise<ProductPrice[]> {
+    const visibilityKey = preview ? 'show_preview' : 'show';
     const prices = await this.provider.prices
       .list({
         product: productId,
@@ -211,7 +214,7 @@ export class StripeAdapter {
 
     const shownPrices = prices.data.filter((price) => {
       const product = price.product as Stripe.Product;
-      return price.metadata.show === '1' && product.active && product.metadata.show === '1';
+      return price.metadata[visibilityKey] === '1' && product.active && product.metadata[visibilityKey] === '1';
     });
 
     const formattedPrices = shownPrices.map((price) => {
