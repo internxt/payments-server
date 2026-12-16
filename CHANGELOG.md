@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.4.0](https://github.com/internxt/payments-server/compare/v1.3.1...v1.4.0) (2026-12-16)
+
+
+### Features
+
+* block lifetime purchases during the annual commitment ([69516e4](https://github.com/internxt/payments-server/commit/69516e4469000e738ca59cd1e6c2d50de2b2af9a))
+* change plans only once they are paid ([9c7442e](https://github.com/internxt/payments-server/commit/9c7442e8858a1c3f2fe9d0dea09662a936d5d48f))
+* **products:** show preview catalog by header ([e9fb2a7](https://github.com/internxt/payments-server/commit/e9fb2a7b9fae90ec618101bf3cf902e679d097b2))
+* **products:** show the preview catalog by header ([40bcc6a](https://github.com/internxt/payments-server/commit/40bcc6ae00c6cd5e36ac6f5b03e94bdcde0cbb34))
+
+
+### Code Refactoring
+
+* remove the dynamic config collection ([ecbec83](https://github.com/internxt/payments-server/commit/ecbec83e30ba5bb7c5c7675e01ad2118c24a3458))
+* remove the dynamic config collection ([a5626fb](https://github.com/internxt/payments-server/commit/a5626fb80b43925c627741da40e53afec1c6af10))
+
 ## [1.3.1](https://github.com/internxt/payments-server/compare/v1.3.0...v1.3.1) (2026-12-14)
 
 
