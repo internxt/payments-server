@@ -31,12 +31,14 @@ import { PreCreatedUserService } from '../../../src/services/preCreatedUser.serv
 import { createHttpClient } from '../../../src/infrastructure/http/httpClient';
 import { StripeAdapter } from '../../../src/infrastructure/adapters/stripe.adapter';
 import { createStripeClient } from '../../../src/app/integrations/stripe/client';
+import { StripeProvider } from '../../../src/app/integrations/stripe/provider';
 
 const config = loadConfig();
 
 export interface TestServices {
   stripe: Stripe;
   stripeAdapter: StripeAdapter;
+  stripeProvider: StripeProvider;
   tiersService: TiersService;
   paymentService: PaymentService;
   usersService: UsersService;
@@ -91,6 +93,7 @@ export const createTestServices = (overrides: TestServiceOverrides = {}): TestSe
   const stripe =
     overrides.stripe ?? createStripeClient({ secretKey: config.STRIPE_SECRET_KEY, appVersion: config.appVersion });
   const stripeAdapter = new StripeAdapter(stripe);
+  const stripeProvider = new StripeProvider(stripe);
   const paymentService = new PaymentService(
     stripe,
     repositories.productsRepository,
@@ -142,12 +145,13 @@ export const createTestServices = (overrides: TestServiceOverrides = {}): TestSe
     usersService,
     repositories.userFeatureOverridesRepository,
   );
-  const productsService = new ProductsService(tiersService, usersService, userFeaturesOverridesService, stripeAdapter);
+  const productsService = new ProductsService(tiersService, usersService, userFeaturesOverridesService, stripeProvider);
   const klaviyoTrackingService = new KlaviyoTrackingService(config);
 
   return {
     stripe,
     stripeAdapter,
+    stripeProvider,
     tiersService,
     paymentService,
     usersService,
