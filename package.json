@@ -11,10 +11,10 @@
     "build": "tsc",
     "lint": "eslint \"{src,tests,scripts}/**/*.ts\"",
     "lint:fix": "npm run lint -- --fix",
-    "test": "jest --detectOpenHandles",
+    "test": "NODE_OPTIONS=--experimental-vm-modules jest --detectOpenHandles",
     "find-deadcode": "ts-prune -e",
-    "test:cov": "jest --coverage",
-    "spec": "jest --testMatch='**/*.spec.ts'",
+    "test:cov": "NODE_OPTIONS=--experimental-vm-modules jest --coverage",
+    "spec": "NODE_OPTIONS=--experimental-vm-modules jest --testMatch='**/*.spec.ts'",
     "cli": "nodemon src/cli/load-license-codes.ts",
     "cli:determine-lifetime": "nodemon src/cli/determine-lifetime-user.ts",
     "generate:stripe-fixtures": "npx ts-node scripts/generate-stripe-fixtures.ts",
@@ -57,7 +57,7 @@
     "fastify": "^5.12.5",
     "ioredis": "^5.11.1",
     "jsonwebtoken": "^9.0.0",
-    "mongodb": "^6.10.0",
+    "mongodb": "^7.9.0",
     "stripe": "=23.0.1"
   },
   "lint-staged": {
