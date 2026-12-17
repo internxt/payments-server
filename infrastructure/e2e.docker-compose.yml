@@ -21,8 +21,8 @@ services:
       - internxt
 
   payments-redis:
-    image: redis:latest
-    container_name: payments-redis
+    image: valkey/valkey:8.1
+    container_name: payments-cache
     restart: always
     ports:
       - 6379:6379
