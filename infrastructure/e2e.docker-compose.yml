@@ -1,4 +1,4 @@
-version: '3.9'
+version: "3.9"
 
 networks:
   internxt:
@@ -6,7 +6,7 @@ networks:
 
 services:
   payments-mongo:
-    image: mongo:latest
+    image: mongo:7
     container_name: payments-mongo
     restart: always
     environment:
@@ -31,7 +31,7 @@ services:
 
   payments-server:
     build:
-      context: '../'
+      context: "../"
       dockerfile: infrastructure/development.Dockerfile
     container_name: payments-server
     ports:
