@@ -6,8 +6,8 @@
  * the corresponding OpenAPI fixtures to ensure compatibility.
  *
  * Usage:
- *   yarn run generate:stripe-fixtures
- *   yarn run generate:stripe-fixtures -- --version v1505
+ *   npm run generate:stripe-fixtures
+ *   npm run generate:stripe-fixtures -- --version v1505
  *
  * How it works:
  * 1. Reads the installed stripe SDK version from node_modules
