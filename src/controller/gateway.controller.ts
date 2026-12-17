@@ -6,6 +6,7 @@ import { User } from '../core/users/User';
 import { setupAuth } from '../plugins/auth';
 import { LicenseCodeAlreadyAppliedError } from '../services/licenseCodes.service';
 import { type Dependencies } from '../dependencies';
+import { UserNotFoundError } from '../errors/PaymentErrors';
 
 export function gatewayController({
   cacheService,
@@ -28,6 +29,8 @@ export function gatewayController({
       isTest: config.isTest,
     });
 
+    const overridableFeatures = [Service.Antivirus, Service.Backups, Service.Cleaner, Service.Cli, Service.rClone];
+
     fastify.post<{ Body: { feature: Service; userUuid: string } }>(
       '/activate',
       {
@@ -38,7 +41,7 @@ export function gatewayController({
             properties: {
               feature: {
                 type: 'string',
-                enum: [Service.Antivirus, Service.Backups, Service.Cleaner, Service.Cli, Service.rClone],
+                enum: overridableFeatures,
               },
               userUuid: {
                 type: 'string',
@@ -58,7 +61,49 @@ export function gatewayController({
           throw new NotFoundError(`User with uuid ${userUuid} was not found`);
         }
 
-        await userFeaturesOverridesService.upsertCustomUserFeatures(user, feature);
+        await userFeaturesOverridesService.upsertCustomUserFeatures({ user, feature, enabled: true });
+        await cacheService.clearUserTier(userUuid);
+
+        return response.status(204).send();
+      },
+    );
+
+    fastify.post<{ Params: { uuid: string }; Body: { feature: Service; enabled: boolean; performedBy: string } }>(
+      '/users/:uuid/overrides',
+      {
+        schema: {
+          params: {
+            type: 'object',
+            required: ['uuid'],
+            properties: {
+              uuid: { type: 'string', format: 'uuid' },
+            },
+          },
+          body: {
+            type: 'object',
+            required: ['feature', 'enabled', 'performedBy'],
+            properties: {
+              feature: { type: 'string', enum: overridableFeatures },
+              enabled: { type: 'boolean' },
+              performedBy: { type: 'string', format: 'email' },
+            },
+          },
+        },
+      },
+      async (request, response) => {
+        const { uuid: userUuid } = request.params;
+        const { feature, enabled, performedBy } = request.body;
+
+        const user = await usersService.findUserByUuid(userUuid).catch((error) => {
+          if (error instanceof UserNotFoundError) {
+            Logger.error(`[GATEWAY/OVERRIDES]: Error ${(error as Error).message} for user ${userUuid}`);
+            throw new NotFoundError(`User with uuid ${userUuid} was not found`);
+          }
+
+          throw error;
+        });
+
+        await userFeaturesOverridesService.upsertCustomUserFeatures({ user, feature, enabled, performedBy });
         await cacheService.clearUserTier(userUuid);
 
         return response.status(204).send();

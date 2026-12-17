@@ -11,47 +11,40 @@ export class UserFeaturesOverridesService {
     private readonly userFeatureOverridesRepository: UserFeatureOverridesRepository,
   ) {}
 
-  async upsertCustomUserFeatures(user: User, service: Service) {
-    const { id: userId, uuid: userUuid } = user;
-    const overrideUserFeatures = await this.userFeatureOverridesRepository.findByUserId(userId);
-
-    if (overrideUserFeatures?.featuresPerService?.[service]?.enabled) {
-      return;
-    }
-
-    switch (service) {
+  async upsertCustomUserFeatures({
+    user,
+    feature,
+    enabled,
+    performedBy,
+  }: {
+    user: User;
+    feature: Service;
+    enabled: boolean;
+    performedBy?: string;
+  }) {
+    switch (feature) {
       case Service.Antivirus:
       case Service.Backups:
       case Service.Cleaner:
-        await this.userFeatureOverridesRepository.upsert({
-          userId: userId,
-          featuresPerService: {
-            [service]: {
-              enabled: true,
-            },
-          },
-        });
         break;
 
       case Service.Cli:
       case Service.rClone:
-        await this.usersService.overrideDriveLimit({ userUuid, feature: service, enabled: true });
-
-        await this.userFeatureOverridesRepository.upsert({
-          userId: userId,
-          featuresPerService: {
-            [service]: {
-              enabled: true,
-            },
-          },
-        });
+        await this.usersService.overrideDriveLimit({ userUuid: user.uuid, feature, enabled });
         break;
 
       default:
         throw new BadRequestError(
-          `Service ${service} is not supported. Try with one of the following: antivirus, backups, cleaner, cli`,
+          `Service ${feature} is not supported. Try with one of the following: antivirus, backups, cleaner, cli, rclone`,
         );
     }
+
+    await this.userFeatureOverridesRepository.upsert({
+      userId: user.id,
+      featuresPerService: {
+        [feature]: { enabled, ...(performedBy && { updatedBy: performedBy }), updatedAt: new Date() },
+      },
+    });
   }
 
   async getCustomUserFeatures(userId: User['id']): Promise<UserFeatureOverrides | null> {
