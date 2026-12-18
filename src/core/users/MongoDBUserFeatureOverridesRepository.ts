@@ -34,7 +34,10 @@ export class MongoDBUserFeatureOverridesRepository implements UserFeatureOverrid
         {
           $set: {
             featuresPerService: {
-              $mergeObjects: [{ $ifNull: ['$featuresPerService', {}] }, userFeatureOverrides.featuresPerService || {}],
+              $mergeObjects: [
+                { $ifNull: ['$featuresPerService', {}] },
+                { $literal: userFeatureOverrides.featuresPerService || {} },
+              ],
             },
           },
         },

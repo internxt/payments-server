@@ -134,4 +134,38 @@ describe('User Features OVerrides Repository', () => {
 
     expect(foundOverrides).toStrictEqual(existingPayload);
   });
+
+  it('When a feature is changed, then who and when changed it are replaced with the new ones', async () => {
+    const userId = getUser().id;
+    const firstChange = new Date('2026-12-01T10:00:00.000Z');
+    const secondChange = new Date('2026-12-17T10:00:00.000Z');
+
+    await repository.upsert({
+      userId,
+      featuresPerService: { cli: { enabled: true, updatedBy: 'first@internxt.com', updatedAt: firstChange } },
+    });
+    await repository.upsert({
+      userId,
+      featuresPerService: { cli: { enabled: false, updatedBy: 'second@internxt.com', updatedAt: secondChange } },
+    });
+
+    const foundOverrides = await repository.findByUserId(userId);
+
+    expect(foundOverrides?.featuresPerService).toStrictEqual({
+      cli: { enabled: false, updatedBy: 'second@internxt.com', updatedAt: secondChange },
+    });
+  });
+
+  it('When a value starts with $, then it is stored as plain text', async () => {
+    const userId = getUser().id;
+
+    await repository.upsert({
+      userId,
+      featuresPerService: { cli: { enabled: true, updatedBy: '$userId' } },
+    });
+
+    const foundOverrides = await repository.findByUserId(userId);
+
+    expect(foundOverrides?.featuresPerService.cli?.updatedBy).toBe('$userId');
+  });
 });

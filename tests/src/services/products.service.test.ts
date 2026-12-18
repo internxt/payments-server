@@ -245,32 +245,25 @@ describe('Products Service Tests', () => {
       const mockedBaseTier = newTier();
 
       const customOverrides = {
+        userId: mockedUser.id,
         featuresPerService: {
-          [Service.Antivirus]: {
-            enabled: true,
-          },
-          [Service.Backups]: {
-            enabled: true,
-          },
+          [Service.Antivirus]: { enabled: true, updatedBy: 'support@internxt.com', updatedAt: new Date() },
+          [Service.Backups]: { enabled: true },
         },
       };
 
       jest.spyOn(usersService, 'findUserByUuid').mockResolvedValue(mockedUser);
       jest.spyOn(tiersService, 'getTierProductsByProductsId').mockResolvedValue(mockedFreeTier);
       jest.spyOn(tiersService, 'getTiersProductsByUserId').mockResolvedValue([mockedBaseTier]);
-      jest.spyOn(userFeaturesOverridesService, 'getCustomUserFeatures').mockResolvedValue(customOverrides as any);
+      jest.spyOn(userFeaturesOverridesService, 'getCustomUserFeatures').mockResolvedValue(customOverrides);
 
       const userTier = await productsService.getApplicableTierForUser({
         userUuid: mockedUser.uuid,
       });
 
       expect(userFeaturesOverridesService.getCustomUserFeatures).toHaveBeenCalledWith(mockedUser.id);
-      expect(userTier.featuresPerService[Service.Antivirus]).toStrictEqual(
-        customOverrides.featuresPerService[Service.Antivirus],
-      );
-      expect(userTier.featuresPerService[Service.Backups]).toStrictEqual(
-        customOverrides.featuresPerService[Service.Backups],
-      );
+      expect(userTier.featuresPerService[Service.Antivirus]).toStrictEqual({ enabled: true });
+      expect(userTier.featuresPerService[Service.Backups]).toStrictEqual({ enabled: true });
     });
 
     test('When user has no custom feature overrides, then base tier is returned unchanged', async () => {
@@ -315,6 +308,25 @@ describe('Products Service Tests', () => {
       expect(userTier).toStrictEqual(mockedBaseTier);
     });
 
+    test('When reading the overrides fails, then base tier is returned without overrides', async () => {
+      const mockedUser = getUser();
+      const mockedFreeTier = newTier({ productId: 'free' });
+      const mockedBaseTier = newTier({
+        productId: 'individual-premium',
+      });
+
+      jest.spyOn(usersService, 'findUserByUuid').mockResolvedValue(mockedUser);
+      jest.spyOn(tiersService, 'getTierProductsByProductsId').mockResolvedValue(mockedFreeTier);
+      jest.spyOn(tiersService, 'getTiersProductsByUserId').mockResolvedValue([mockedBaseTier]);
+      jest.spyOn(userFeaturesOverridesService, 'getCustomUserFeatures').mockRejectedValue(new Error('Mongo is down'));
+
+      const userTier = await productsService.getApplicableTierForUser({
+        userUuid: mockedUser.uuid,
+      });
+
+      expect(userTier).toStrictEqual(mockedBaseTier);
+    });
+
     test('When user has only free tier and custom overrides, then overrides are merged to free tier', async () => {
       const mockedUser = getUser();
       const mockedFreeTier = newTier({
@@ -341,20 +353,17 @@ describe('Products Service Tests', () => {
       });
 
       const customOverrides = {
+        userId: mockedUser.id,
         featuresPerService: {
-          [Service.Backups]: {
-            enabled: true,
-          },
-          [Service.Antivirus]: {
-            enabled: true,
-          },
+          [Service.Backups]: { enabled: true },
+          [Service.Antivirus]: { enabled: true },
         },
       };
 
       jest.spyOn(usersService, 'findUserByUuid').mockResolvedValue(mockedUser);
       jest.spyOn(tiersService, 'getTierProductsByProductsId').mockResolvedValue(mockedFreeTier);
       jest.spyOn(tiersService, 'getTiersProductsByUserId').mockResolvedValue([]);
-      jest.spyOn(userFeaturesOverridesService, 'getCustomUserFeatures').mockResolvedValue(customOverrides as any);
+      jest.spyOn(userFeaturesOverridesService, 'getCustomUserFeatures').mockResolvedValue(customOverrides);
 
       const userTier = await productsService.getApplicableTierForUser({
         userUuid: mockedUser.uuid,

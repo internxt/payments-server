@@ -7,6 +7,7 @@ import { NotFoundError } from '../errors/Errors';
 import { TierNotFoundError, TiersService } from './tiers.service';
 import { UserFeaturesOverridesService } from './userFeaturesOverride.service';
 import { UsersService } from './users.service';
+import Logger from '../Logger';
 
 export class ProductsService {
   constructor(
@@ -248,7 +249,7 @@ export class ProductsService {
       if (mergedFeatures[serviceKey] && overrideFeature) {
         mergedFeatures[serviceKey] = {
           ...mergedFeatures[serviceKey],
-          ...overrideFeature,
+          enabled: overrideFeature.enabled,
         } as any;
       }
     });
@@ -266,9 +267,11 @@ export class ProductsService {
 
     try {
       const user = await this.usersService.findUserByUuid(userUuid);
-      const mergedFeatures = await this.applyUserFeatureOverrides(baseTier, user.id);
-      return mergedFeatures;
-    } catch {
+      return await this.applyUserFeatureOverrides(baseTier, user.id);
+    } catch (error) {
+      if (!(error instanceof UserNotFoundError)) {
+        Logger.error(`[PRODUCTS/OVERRIDES]: Error ${(error as Error).message} applying overrides for user ${userUuid}`);
+      }
       return baseTier;
     }
   }
