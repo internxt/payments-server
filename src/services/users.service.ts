@@ -10,6 +10,7 @@ import { sign } from 'jsonwebtoken';
 import { AxiosInstance, AxiosRequestConfig } from 'axios';
 import { type AppConfig } from '../config';
 import { Service, VpnFeatures } from '../core/users/Tier';
+import { FileVersioningFeature } from '../core/users/UserFeatureOverrides';
 import { UserNotFoundError } from '../errors/PaymentErrors';
 import { CouponNotBeingTrackedError } from '../errors/UsersErrors';
 import dayjs from 'dayjs';
@@ -22,7 +23,7 @@ function signToken(duration: string, secret: string, isProduction: boolean) {
   });
 }
 
-type OverrideServiceAvailable = Service.Cli | Service.rClone;
+type OverrideServiceAvailable = Service.Cli | Service.rClone | typeof FileVersioningFeature;
 
 export class UsersService {
   constructor(
@@ -306,10 +307,12 @@ export class UsersService {
     userUuid,
     feature,
     enabled,
+    referenceTierId,
   }: {
     userUuid: User['uuid'];
     feature: OverrideServiceAvailable;
     enabled: boolean;
+    referenceTierId?: string;
   }): Promise<void> {
     const jwt = signToken('5m', this.config.DRIVE_NEW_GATEWAY_SECRET, this.config.isProduction);
 
@@ -323,7 +326,7 @@ export class UsersService {
     await this.axios.put(
       `${this.config.DRIVE_NEW_GATEWAY_URL}/gateway/users/${userUuid}/limits/overrides`,
 
-      { feature, value: String(enabled) },
+      { feature, value: String(enabled), referenceTierId },
 
       requestConfig,
     );

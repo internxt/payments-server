@@ -1,3 +1,4 @@
+import { FileVersioningFeature } from '../../../src/core/users/UserFeatureOverrides';
 import { Service } from '../../../src/core/users/Tier';
 import { UserNotFoundError } from '../../../src/errors/PaymentErrors';
 import { NotFoundError } from '../../../src/errors/Errors';
@@ -109,6 +110,7 @@ describe('Products Service Tests', () => {
               workspaces: { enabled: false } as any,
               passwordProtectedSharing: { enabled: true },
               restrictedItemsSharing: { enabled: true },
+              fileVersioning: { enabled: false },
             },
             [Service.Mail]: {
               enabled: true,
@@ -147,6 +149,7 @@ describe('Products Service Tests', () => {
               },
               passwordProtectedSharing: { enabled: true },
               restrictedItemsSharing: { enabled: true },
+              fileVersioning: { enabled: true },
             },
             [Service.Vpn]: {
               enabled: true,
@@ -189,6 +192,7 @@ describe('Products Service Tests', () => {
               workspaces: businessTier.featuresPerService[Service.Drive].workspaces,
               passwordProtectedSharing: { enabled: true },
               restrictedItemsSharing: { enabled: true },
+              fileVersioning: { enabled: true },
             },
             mail: {
               enabled: true,
@@ -264,6 +268,30 @@ describe('Products Service Tests', () => {
       expect(userFeaturesOverridesService.getCustomUserFeatures).toHaveBeenCalledWith(mockedUser.id);
       expect(userTier.featuresPerService[Service.Antivirus]).toStrictEqual({ enabled: true });
       expect(userTier.featuresPerService[Service.Backups]).toStrictEqual({ enabled: true });
+    });
+
+    test('When user has a file versioning override, then only file versioning changes in the drive features', async () => {
+      const mockedUser = getUser();
+      const mockedFreeTier = newTier({ productId: 'free' });
+      const mockedBaseTier = newTier();
+      mockedBaseTier.featuresPerService[Service.Drive].fileVersioning = { enabled: false };
+
+      jest.spyOn(usersService, 'findUserByUuid').mockResolvedValue(mockedUser);
+      jest.spyOn(tiersService, 'getTierProductsByProductsId').mockResolvedValue(mockedFreeTier);
+      jest.spyOn(tiersService, 'getTiersProductsByUserId').mockResolvedValue([mockedBaseTier]);
+      jest.spyOn(userFeaturesOverridesService, 'getCustomUserFeatures').mockResolvedValue({
+        userId: mockedUser.id,
+        featuresPerService: { [FileVersioningFeature]: { enabled: true, updatedBy: 'support@internxt.com' } },
+      });
+
+      const userTier = await productsService.getApplicableTierForUser({
+        userUuid: mockedUser.uuid,
+      });
+
+      expect(userTier.featuresPerService[Service.Drive]).toStrictEqual({
+        ...mockedBaseTier.featuresPerService[Service.Drive],
+        fileVersioning: { enabled: true },
+      });
     });
 
     test('When user has no custom feature overrides, then base tier is returned unchanged', async () => {

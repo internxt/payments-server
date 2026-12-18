@@ -1,9 +1,11 @@
 import { Service } from '../../../src/core/users/Tier';
-import { BadRequestError } from '../../../src/errors/Errors';
-import { getUser } from '../fixtures';
+import { BadRequestError, NotFoundError } from '../../../src/errors/Errors';
+import { FileVersioningFeature } from '../../../src/core/users/UserFeatureOverrides';
+import { getUser, newTier } from '../fixtures';
 import { createTestServices } from '../helpers/services-factory';
 
-const { usersService, userFeaturesOverridesService, userFeatureOverridesRepository } = createTestServices();
+const { usersService, userFeaturesOverridesService, userFeatureOverridesRepository, tiersRepository } =
+  createTestServices();
 describe('User Tier Override', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -95,6 +97,76 @@ describe('User Tier Override', () => {
         userId: user.id,
         featuresPerService: { [Service.Antivirus]: { enabled: true, updatedAt: expect.any(Date) } },
       });
+    });
+
+    test('When file versioning is enabled, then Drive gets the smallest tier with file versioning as reference', async () => {
+      const user = getUser();
+      const referenceTier = newTier();
+      const findReferenceTierSpy = jest
+        .spyOn(tiersRepository, 'findSmallestIndividualWithFileVersioning')
+        .mockResolvedValue(referenceTier);
+      const overrideDriveLimitSpy = jest.spyOn(usersService, 'overrideDriveLimit').mockResolvedValue();
+      const upsertSpy = jest.spyOn(userFeatureOverridesRepository, 'upsert').mockResolvedValue();
+
+      await userFeaturesOverridesService.upsertCustomUserFeatures({
+        user,
+        feature: FileVersioningFeature,
+        enabled: true,
+        performedBy,
+      });
+
+      expect(findReferenceTierSpy).toHaveBeenCalled();
+      expect(overrideDriveLimitSpy).toHaveBeenCalledWith({
+        userUuid: user.uuid,
+        feature: FileVersioningFeature,
+        enabled: true,
+        referenceTierId: referenceTier.featuresPerService[Service.Drive].foreignTierId,
+      });
+      expect(upsertSpy).toHaveBeenCalledWith({
+        userId: user.id,
+        featuresPerService: {
+          [FileVersioningFeature]: { enabled: true, updatedBy: performedBy, updatedAt: expect.any(Date) },
+        },
+      });
+    });
+
+    test('When file versioning is disabled, then Drive is told without a reference tier', async () => {
+      const user = getUser();
+      const findReferenceTierSpy = jest.spyOn(tiersRepository, 'findSmallestIndividualWithFileVersioning');
+      const overrideDriveLimitSpy = jest.spyOn(usersService, 'overrideDriveLimit').mockResolvedValue();
+      jest.spyOn(userFeatureOverridesRepository, 'upsert').mockResolvedValue();
+
+      await userFeaturesOverridesService.upsertCustomUserFeatures({
+        user,
+        feature: FileVersioningFeature,
+        enabled: false,
+        performedBy,
+      });
+
+      expect(findReferenceTierSpy).not.toHaveBeenCalled();
+      expect(overrideDriveLimitSpy).toHaveBeenCalledWith({
+        userUuid: user.uuid,
+        feature: FileVersioningFeature,
+        enabled: false,
+        referenceTierId: undefined,
+      });
+    });
+
+    test('When file versioning is enabled and no tier has it, then an error is thrown and nothing is changed', async () => {
+      jest.spyOn(tiersRepository, 'findSmallestIndividualWithFileVersioning').mockResolvedValue(null);
+      const overrideDriveLimitSpy = jest.spyOn(usersService, 'overrideDriveLimit');
+      const upsertSpy = jest.spyOn(userFeatureOverridesRepository, 'upsert');
+
+      await expect(
+        userFeaturesOverridesService.upsertCustomUserFeatures({
+          user: getUser(),
+          feature: FileVersioningFeature,
+          enabled: true,
+          performedBy,
+        }),
+      ).rejects.toThrow(NotFoundError);
+      expect(overrideDriveLimitSpy).not.toHaveBeenCalled();
+      expect(upsertSpy).not.toHaveBeenCalled();
     });
 
     test('When Drive fails, then the error is thrown and nothing is stored', async () => {
