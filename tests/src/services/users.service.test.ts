@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { randomUUID } from 'crypto';
 import Stripe from 'stripe';
 
 import { ExtendedSubscription } from '../../../src/types/stripe';
@@ -7,6 +8,7 @@ import { FREE_PLAN_BYTES_SPACE } from '../../../src/constants';
 import { getActiveSubscriptions, getCoupon, getUser, newTier, voidPromise } from '../fixtures';
 import { createTestServices } from '../helpers/services-factory';
 import { Service } from '../../../src/core/users/Tier';
+import { FileVersioningFeature } from '../../../src/core/users/UserFeatureOverrides';
 import { UserNotFoundError } from '../../../src/errors/PaymentErrors';
 import { CouponNotBeingTrackedError } from '../../../src/errors/UsersErrors';
 
@@ -354,6 +356,25 @@ describe('UsersService tests', () => {
   });
 
   describe('Override Drive Limit', () => {
+    test('When a reference tier is given, then it is sent to Drive', async () => {
+      const { uuid: userUuid } = getUser();
+      const referenceTierId = randomUUID();
+      const axiosPutSpy = jest.spyOn(axios, 'put').mockResolvedValue({});
+
+      await usersService.overrideDriveLimit({
+        userUuid,
+        feature: FileVersioningFeature,
+        enabled: true,
+        referenceTierId,
+      });
+
+      expect(axiosPutSpy).toHaveBeenCalledWith(
+        `${config.DRIVE_NEW_GATEWAY_URL}/gateway/users/${userUuid}/limits/overrides`,
+        { feature: FileVersioningFeature, value: 'true', referenceTierId },
+        expect.anything(),
+      );
+    });
+
     test('When called with a feature, then overrides the drive limit for the user', async () => {
       const mockedUser = getUser({ lifetime: true });
       const userUuid = mockedUser.uuid;

@@ -6,6 +6,7 @@ import { UserNotFoundError } from '../errors/PaymentErrors';
 import { NotFoundError } from '../errors/Errors';
 import { TierNotFoundError, TiersService } from './tiers.service';
 import { UserFeaturesOverridesService } from './userFeaturesOverride.service';
+import { FileVersioningFeature } from '../core/users/UserFeatureOverrides';
 import { UsersService } from './users.service';
 import Logger from '../Logger';
 
@@ -160,6 +161,12 @@ export class ProductsService {
             individualTier.featuresPerService[Service.Drive].restrictedItemsSharing.enabled ||
             businessTier.featuresPerService[Service.Drive].restrictedItemsSharing.enabled,
         },
+        fileVersioning: {
+          enabled: Boolean(
+            individualTier.featuresPerService[Service.Drive].fileVersioning?.enabled ||
+            businessTier.featuresPerService[Service.Drive].fileVersioning?.enabled,
+          ),
+        },
       },
       [Service.Backups]: {
         enabled:
@@ -253,6 +260,14 @@ export class ProductsService {
         } as any;
       }
     });
+
+    const fileVersioningOverride = userOverrides.featuresPerService[FileVersioningFeature];
+    if (fileVersioningOverride) {
+      mergedFeatures[Service.Drive] = {
+        ...mergedFeatures[Service.Drive],
+        fileVersioning: { enabled: fileVersioningOverride.enabled },
+      };
+    }
 
     return {
       ...tier,

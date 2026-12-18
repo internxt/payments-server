@@ -120,7 +120,11 @@ export async function buildDependencies(config: AppConfig): Promise<Dependencies
     stripeAdapter,
   });
   const objectStorageService = new ObjectStorageService(paymentService, config, axios);
-  const userFeaturesOverridesService = new UserFeaturesOverridesService(usersService, userFeatureOverridesRepository);
+  const userFeaturesOverridesService = new UserFeaturesOverridesService(
+    usersService,
+    userFeatureOverridesRepository,
+    tiersRepository,
+  );
   const productsService = new ProductsService(tiersService, usersService, userFeaturesOverridesService, stripeAdapter);
   const healthService = new HealthService(mongoClient, cacheService);
   const preCreatedUserService = new PreCreatedUserService(createHttpClient(), config);

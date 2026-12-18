@@ -1,5 +1,5 @@
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import { MongoClient } from 'mongodb';
+import { MongoClient, ObjectId } from 'mongodb';
 import { MongoDBTiersRepository } from '../../../../src/core/users/MongoDBTiersRepository';
 import { Tier } from '../../../../src/core/users/Tier';
 import { newTier } from '../../fixtures';
@@ -84,5 +84,61 @@ describe('Testing the tier collection', () => {
     expect(foundTier?.productId).toBe(mockTier.productId);
     expect(foundTier?.label).toBe(mockTier.label);
     expect(foundTier?.featuresPerService).toStrictEqual(mockTier.featuresPerService);
+  });
+
+  describe('Finding the smallest individual tier with file versioning', () => {
+    const tierWith = ({
+      maxSpaceBytes,
+      fileVersioning,
+      business = false,
+    }: {
+      maxSpaceBytes: number;
+      fileVersioning: boolean;
+      business?: boolean;
+    }): Omit<Tier, 'id'> => {
+      const tier = newTier();
+      tier.featuresPerService.drive.maxSpaceBytes = maxSpaceBytes;
+      tier.featuresPerService.drive.fileVersioning = { enabled: fileVersioning };
+      tier.featuresPerService.drive.workspaces.enabled = business;
+      return tier;
+    };
+
+    it('When several tiers have file versioning, then the individual one with less space is returned', async () => {
+      const collection = (repository as any).collection;
+      const smallest = tierWith({ maxSpaceBytes: 2000, fileVersioning: true });
+      await collection.insertMany([
+        tierWith({ maxSpaceBytes: 1000, fileVersioning: false }),
+        tierWith({ maxSpaceBytes: 1500, fileVersioning: true, business: true }),
+        tierWith({ maxSpaceBytes: 3000, fileVersioning: true }),
+        smallest,
+      ]);
+
+      const foundTier = await repository.findSmallestIndividualWithFileVersioning();
+
+      expect(foundTier?.productId).toBe(smallest.productId);
+    });
+
+    it('When two tiers with file versioning have the same space, then the oldest one is returned', async () => {
+      const collection = (repository as any).collection;
+      const oldest = { ...tierWith({ maxSpaceBytes: 2000, fileVersioning: true }), _id: ObjectId.createFromTime(1) };
+      const newest = { ...tierWith({ maxSpaceBytes: 2000, fileVersioning: true }), _id: ObjectId.createFromTime(2) };
+      await collection.insertMany([newest, oldest]);
+
+      const foundTier = await repository.findSmallestIndividualWithFileVersioning();
+
+      expect(foundTier?.productId).toBe(oldest.productId);
+    });
+
+    it('When no individual tier has file versioning, then nothing is returned', async () => {
+      const collection = (repository as any).collection;
+      await collection.insertMany([
+        tierWith({ maxSpaceBytes: 1000, fileVersioning: false }),
+        tierWith({ maxSpaceBytes: 1500, fileVersioning: true, business: true }),
+      ]);
+
+      const foundTier = await repository.findSmallestIndividualWithFileVersioning();
+
+      expect(foundTier).toBeNull();
+    });
   });
 });

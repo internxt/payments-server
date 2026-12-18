@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify';
 import { NotFoundError } from '../errors/Errors';
 import Logger from '../Logger';
 import { Service } from '../core/users/Tier';
+import { FileVersioningFeature, OverridableFeature } from '../core/users/UserFeatureOverrides';
 import { User } from '../core/users/User';
 import { setupAuth } from '../plugins/auth';
 import { LicenseCodeAlreadyAppliedError } from '../services/licenseCodes.service';
@@ -29,9 +30,16 @@ export function gatewayController({
       isTest: config.isTest,
     });
 
-    const overridableFeatures = [Service.Antivirus, Service.Backups, Service.Cleaner, Service.Cli, Service.rClone];
+    const overridableFeatures = [
+      Service.Antivirus,
+      Service.Backups,
+      Service.Cleaner,
+      Service.Cli,
+      Service.rClone,
+      FileVersioningFeature,
+    ];
 
-    fastify.post<{ Body: { feature: Service; userUuid: string } }>(
+    fastify.post<{ Body: { feature: OverridableFeature; userUuid: string } }>(
       '/activate',
       {
         schema: {
@@ -68,7 +76,10 @@ export function gatewayController({
       },
     );
 
-    fastify.post<{ Params: { uuid: string }; Body: { feature: Service; enabled: boolean; performedBy: string } }>(
+    fastify.post<{
+      Params: { uuid: string };
+      Body: { feature: OverridableFeature; enabled: boolean; performedBy: string };
+    }>(
       '/users/:uuid/overrides',
       {
         schema: {

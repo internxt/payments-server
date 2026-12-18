@@ -62,6 +62,30 @@ describe('Gateway endpoints', () => {
   describe('Setting a feature override for a user', () => {
     const performedBy = 'support@internxt.com';
 
+    test('When the feature is file versioning, then it is accepted', async () => {
+      const mockedUser = getUser();
+      jest.spyOn(UsersService.prototype, 'findUserByUuid').mockResolvedValue(mockedUser);
+      const upsertCustomUserFeaturesSpy = jest
+        .spyOn(UserFeaturesOverridesService.prototype, 'upsertCustomUserFeatures')
+        .mockResolvedValue();
+      jest.spyOn(CacheService.prototype, 'clearUserTier').mockResolvedValue();
+
+      const response = await app.inject({
+        path: `/gateway/users/${mockedUser.uuid}/overrides`,
+        method: 'POST',
+        body: { feature: 'fileVersioning', enabled: true, performedBy },
+        headers: { Authorization: `Bearer ${getValidGatewayToken()}` },
+      });
+
+      expect(response.statusCode).toBe(204);
+      expect(upsertCustomUserFeaturesSpy).toHaveBeenCalledWith({
+        user: mockedUser,
+        feature: 'fileVersioning',
+        enabled: true,
+        performedBy,
+      });
+    });
+
     test.each([true, false])(
       'When the feature is set to %s, then it is stored with who did it and the user tier cache is cleared',
       async (enabled) => {
