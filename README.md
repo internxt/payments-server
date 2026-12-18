@@ -31,6 +31,7 @@
 #### Nice to know
 
 - If you go to `localhost:8082` you'll see a GUI to inspect the mongodb instance
+- The first time MongoDB starts, it runs the seeds in `infrastructure/mongodb/` (collections, tiers, products, coupons, license codes and some fake users). To run them again, remove its volume: `docker compose down -v`.
 - Install prettier & eslint vscode extensions for a better dev experience.
 
 ## Versioning and releases
