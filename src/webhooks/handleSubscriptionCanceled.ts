@@ -75,18 +75,11 @@ export default async function handleSubscriptionCanceled(
     `[SUB CANCEL]: User with customerId ${customerId} found. The uuid of the user is: ${uuid} and productId: ${productId}`,
   );
 
-  try {
-    await cacheService.clearSubscription(customerId, productType);
-    await cacheService.clearUsedUserPromoCodes(customerId);
-    await cacheService.clearUserTier(uuid);
-  } catch (err) {
-    Logger.error(`Error in handleSubscriptionCanceled after trying to clear ${customerId} subscription`);
-  }
-
   if (hasBoughtALifetime && productType === UserType.Individual) {
     Logger.info(`User with uuid ${uuid} has a lifetime subscription. No need to downgrade the user.`);
     // This user has switched from a subscription to a lifetime, therefore we do not want to downgrade his space
     // The space should not be set to Free plan.
+    await cacheService.clearUserCache(customerId, uuid, productType);
     return;
   }
 
@@ -114,11 +107,14 @@ export default async function handleSubscriptionCanceled(
 
     const freeTier = await tiersService.getTierProductsByProductsId('free');
 
-    return storageService.updateUserStorageAndTier(
+    await storageService.updateUserStorageAndTier(
       uuid,
       freeTier.featuresPerService[Service.Drive].maxSpaceBytes,
       freeTier.featuresPerService[Service.Drive].foreignTierId,
     );
+    return;
+  } finally {
+    await cacheService.clearUserCache(customerId, uuid, productType);
   }
 
   try {
