@@ -232,8 +232,8 @@ export default class CacheService {
     await this.safeAwait(this.redis.del(this.buildUserTierKey(userUuid)));
   }
 
-  async clearUserCache(customerId: string, userUuid: string): Promise<void> {
-    await this.clearSubscription(customerId);
+  async clearUserCache(customerId: string, userUuid: string, userType: UserType = UserType.Individual): Promise<void> {
+    await this.clearSubscription(customerId, userType);
     await this.clearUsedUserPromoCodes(customerId);
     await this.clearUserTier(userUuid);
   }
