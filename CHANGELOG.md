@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.1](https://github.com/internxt/payments-server/compare/v1.4.0...v1.4.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* clear user cache after cancelling a plan ([45e0979](https://github.com/internxt/payments-server/commit/45e09793ec677198fc2f83ec70df63f6106bf873))
+* clear user cache after cancelling a plan ([ab006aa](https://github.com/internxt/payments-server/commit/ab006aa4c13287532c5398be4ba68da4adf407a2))
+
+
+### Code Refactoring
+
+* pass user type to clearUserCache ([0194741](https://github.com/internxt/payments-server/commit/0194741f45a460c4058442feb059c625a01efd53))
+
 ## [1.4.0](https://github.com/internxt/payments-server/compare/v1.3.1...v1.4.0) (2026-12-16)
 
 
