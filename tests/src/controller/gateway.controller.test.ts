@@ -24,14 +24,11 @@ afterAll(async () => {
 
 describe('Gateway endpoints', () => {
   describe('Activating a feature/product', () => {
-    test('When a feature is passed, then the product should be activated if it is allowed', async () => {
+    test('When a feature is passed, then it is activated for the user and the user tier cache is cleared', async () => {
       const mockedUser = getUser();
-      const userUuid = mockedUser.uuid;
-      const mockedUserToken = getValidGatewayToken();
       const feature = 'antivirus';
-
-      const userSpy = jest.spyOn(UsersService.prototype, 'findUserByUuid').mockResolvedValue(mockedUser);
-      const upsertCustomerUserFeatures = jest
+      jest.spyOn(UsersService.prototype, 'findUserByUuid').mockResolvedValue(mockedUser);
+      const upsertCustomUserFeaturesSpy = jest
         .spyOn(UserFeaturesOverridesService.prototype, 'upsertCustomUserFeatures')
         .mockResolvedValue();
       const clearUserTierSpy = jest.spyOn(CacheService.prototype, 'clearUserTier').mockResolvedValue();
@@ -39,43 +36,108 @@ describe('Gateway endpoints', () => {
       const response = await app.inject({
         path: '/gateway/activate',
         method: 'POST',
-        body: {
-          userUuid,
-          feature,
-        },
-        headers: {
-          Authorization: `Bearer ${mockedUserToken}`,
-        },
+        body: { userUuid: mockedUser.uuid, feature },
+        headers: { Authorization: `Bearer ${getValidGatewayToken()}` },
       });
 
       expect(response.statusCode).toBe(204);
-      expect(userSpy).toHaveBeenCalledWith(userUuid);
-      expect(upsertCustomerUserFeatures).toHaveBeenCalledWith(mockedUser, feature);
-      expect(clearUserTierSpy).toHaveBeenCalledWith(userUuid);
+      expect(upsertCustomUserFeaturesSpy).toHaveBeenCalledWith({ user: mockedUser, feature, enabled: true });
+      expect(clearUserTierSpy).toHaveBeenCalledWith(mockedUser.uuid);
     });
 
     test('When the user was not found, then an error indicating so is thrown', async () => {
-      const mockedUser = getUser();
-      const userUuid = mockedUser.uuid;
-      const mockedUserToken = getValidGatewayToken();
-      const feature = 'cli';
-      const userNotFoundError = new UserNotFoundError();
-
-      jest.spyOn(UsersService.prototype, 'findUserByUuid').mockRejectedValue(userNotFoundError);
+      jest.spyOn(UsersService.prototype, 'findUserByUuid').mockRejectedValue(new UserNotFoundError());
 
       const response = await app.inject({
         path: '/gateway/activate',
         method: 'POST',
-        body: {
-          userUuid,
-          feature,
-        },
-        headers: {
-          Authorization: `Bearer ${mockedUserToken}`,
-        },
+        body: { userUuid: getUser().uuid, feature: 'cli' },
+        headers: { Authorization: `Bearer ${getValidGatewayToken()}` },
       });
 
       expect(response.statusCode).toBe(404);
+    });
+  });
+
+  describe('Setting a feature override for a user', () => {
+    const performedBy = 'support@internxt.com';
+
+    test.each([true, false])(
+      'When the feature is set to %s, then it is stored with who did it and the user tier cache is cleared',
+      async (enabled) => {
+        const mockedUser = getUser();
+        jest.spyOn(UsersService.prototype, 'findUserByUuid').mockResolvedValue(mockedUser);
+        const upsertCustomUserFeaturesSpy = jest
+          .spyOn(UserFeaturesOverridesService.prototype, 'upsertCustomUserFeatures')
+          .mockResolvedValue();
+        const clearUserTierSpy = jest.spyOn(CacheService.prototype, 'clearUserTier').mockResolvedValue();
+
+        const response = await app.inject({
+          path: `/gateway/users/${mockedUser.uuid}/overrides`,
+          method: 'POST',
+          body: { feature: 'cli', enabled, performedBy },
+          headers: { Authorization: `Bearer ${getValidGatewayToken()}` },
+        });
+
+        expect(response.statusCode).toBe(204);
+        expect(upsertCustomUserFeaturesSpy).toHaveBeenCalledWith({
+          user: mockedUser,
+          feature: 'cli',
+          enabled,
+          performedBy,
+        });
+        expect(clearUserTierSpy).toHaveBeenCalledWith(mockedUser.uuid);
+      },
+    );
+
+    test.each([
+      ['the feature is not allowed', 'meet', { enabled: true, performedBy }],
+      ['enabled is missing', 'cli', { performedBy }],
+      ['who did it is missing', 'cli', { enabled: true }],
+      ['who did it is not an email', 'cli', { enabled: true, performedBy: '$userId' }],
+    ])('When %s, then a bad request error is thrown', async (_, feature, fields) => {
+      const upsertCustomUserFeaturesSpy = jest.spyOn(
+        UserFeaturesOverridesService.prototype,
+        'upsertCustomUserFeatures',
+      );
+
+      const response = await app.inject({
+        path: `/gateway/users/${getUser().uuid}/overrides`,
+        method: 'POST',
+        body: { feature, ...fields },
+        headers: { Authorization: `Bearer ${getValidGatewayToken()}` },
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(upsertCustomUserFeaturesSpy).not.toHaveBeenCalled();
+    });
+
+    test('When the user was not found, then an error indicating so is thrown', async () => {
+      jest.spyOn(UsersService.prototype, 'findUserByUuid').mockRejectedValue(new UserNotFoundError());
+      const upsertCustomUserFeaturesSpy = jest.spyOn(
+        UserFeaturesOverridesService.prototype,
+        'upsertCustomUserFeatures',
+      );
+
+      const response = await app.inject({
+        path: `/gateway/users/${getUser().uuid}/overrides`,
+        method: 'POST',
+        body: { feature: 'cli', enabled: true, performedBy },
+        headers: { Authorization: `Bearer ${getValidGatewayToken()}` },
+      });
+
+      expect(response.statusCode).toBe(404);
+      expect(upsertCustomUserFeaturesSpy).not.toHaveBeenCalled();
+    });
+
+    test('When the request has no gateway token, then an unauthorized error is thrown', async () => {
+      const response = await app.inject({
+        path: `/gateway/users/${getUser().uuid}/overrides`,
+        method: 'POST',
+        body: { feature: 'cli', enabled: true, performedBy },
+      });
+
+      expect(response.statusCode).toBe(401);
     });
   });
 
